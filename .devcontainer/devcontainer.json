@@ -12,6 +12,9 @@
         "python.testing.pytestEnabled": true,
         "python.testing.pytestArgs": ["tests"],
         "terminal.integrated.defaultProfile.linux": "zsh",
+        "editor.unicodeHighlight.allowedLocales": {
+          "zh-hans": true
+        },
         "ruff.configurationPreference": "filesystemFirst",
         "[python]": {
           "editor.defaultFormatter": "charliermarsh.ruff",

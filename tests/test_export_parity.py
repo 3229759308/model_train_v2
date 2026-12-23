@@ -102,7 +102,11 @@ def test_onnx_and_openvino_export_parity_and_clean_ops(tmp_path: Path):
     ov_compiled = core.compile_model(
         core.read_model(str(artifacts.ov_xml_path)),
         "CPU",
-        {"PERFORMANCE_HINT": "LATENCY"},
+        {
+            "PERFORMANCE_HINT": "LATENCY",
+            # Enforce FP32 on BF16-capable CPUs (e.g. GitHub Actions runners) for exact FP32 parity
+            "INFERENCE_PRECISION_HINT": "f32",
+        },
     )
     ov_out = ov_compiled.create_infer_request().infer([sample])[ov_compiled.output(0)]
 
