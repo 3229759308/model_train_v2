@@ -43,16 +43,8 @@ services:
         source: .
         target: /workspace
       - type: bind
-        source: ${ARMOR_EXPORTED_DATASET_DIR:-../model train/exported dataset}
-        target: /data/exported_dataset
-        read_only: true
-      - type: bind
-        source: ${ARMOR_RAW_DATA_DIR:-../model train/data}
-        target: /data/raw_data
-        read_only: true
-      - type: bind
-        source: ${ARMOR_LEGACY_MODELS_DIR:-../model train/runs/pose_color/exports}
-        target: /data/legacy_models
+        source: ${ARMOR_DATA_DIR:-../data}
+        target: /data
         read_only: true
       - armor_vision_cache:/cache
 
