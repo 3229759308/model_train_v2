@@ -2,7 +2,6 @@
   "python.defaultInterpreterPath": "/opt/conda/bin/python",
   "python.testing.pytestEnabled": true,
   "python.testing.pytestArgs": ["tests"],
-  "python.analysis.typeCheckingMode": "standard",
   "terminal.integrated.defaultProfile.linux": "zsh",
   "ruff.configurationPreference": "filesystemFirst",
   "[python]": {
