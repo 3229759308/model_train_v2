@@ -61,6 +61,10 @@ fi
 [ -f /usr/share/doc/fzf/examples/key-bindings.zsh ] && \
     source /usr/share/doc/fzf/examples/key-bindings.zsh
 
+# Initialize Conda shell integration (enables `conda activate` without startup hook overhead)
+[ -f /opt/conda/etc/profile.d/conda.sh ] && \
+    source /opt/conda/etc/profile.d/conda.sh
+
 # Auto-activate project av-* CLI commands inside /workspace
 [ -f /workspace/.script/env_setup.sh ] && source /workspace/.script/env_setup.sh
 

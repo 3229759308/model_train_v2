@@ -63,6 +63,13 @@ RUN git clone --depth=1 https://github.com/ohmyzsh/ohmyzsh.git "/home/${USERNAME
     && chown -R "${USER_UID}:${USER_GID}" "/home/${USERNAME}/.oh-my-zsh"
 COPY --chown=${USER_UID}:${USER_GID} docker/zshrc /home/${USERNAME}/.zshrc
 
+# Initialize Conda shell integration for bash / login shells (Zsh sources conda.sh in docker/zshrc)
+RUN if [ -f /opt/conda/etc/profile.d/conda.sh ]; then \
+        ln -sf /opt/conda/etc/profile.d/conda.sh /etc/profile.d/conda.sh; \
+    fi \
+    && printf '\n# Initialize Conda shell integration\n[ -f /opt/conda/etc/profile.d/conda.sh ] && source /opt/conda/etc/profile.d/conda.sh\n' >> "/home/${USERNAME}/.bashrc" \
+    && chown "${USER_UID}:${USER_GID}" "/home/${USERNAME}/.bashrc"
+
 WORKDIR /workspace
 
 # Install pinned Python dependencies first for maximal Docker layer cache reuse.

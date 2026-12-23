@@ -11,6 +11,8 @@
         "python.defaultInterpreterPath": "/opt/conda/bin/python",
         "python-envs.defaultEnvManager": "ms-python.python:conda",
         "python-envs.alwaysUseUv": false,
+        "python-envs.terminal.autoActivationType": "off",
+        "python.terminal.activateEnvironment": false,
         "python.testing.pytestEnabled": true,
         "python.testing.pytestArgs": ["tests"],
         "terminal.integrated.defaultProfile.linux": "zsh",
