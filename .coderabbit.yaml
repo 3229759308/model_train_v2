@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+
+language: "zh-CN"
+
+reviews:
+  profile: "chill"
+  request_changes_workflow: false
+  high_level_summary: true
+  collapse_walkthrough: false
+  auto_review:
+    enabled: true
+    drafts: false
+    # 对指向任意分支（main、dev、feature/* 等）的 PR 自动触发审查
+    base_branches:
+      - ".*"
+
+  path_filters:
+    - "!outputs/**"
+    - "!**/*.ckpt"
+    - "!**/*.onnx"
+    - "!**/*.xml"
+    - "!**/*.bin"
+
+  path_instructions:
+    - path: "src/armor_vision/data/**/*.py"
+      instructions: >-
+        重点检查：按录制分组的防数据泄漏划分、水平翻转四点索引重排（flip_idx=[3,2,1,0]）、
+        禁止垂直翻转和 HSV 颜色抖动、以及越界角点的可见性掩码处理是否正确。
+    - path: "src/armor_vision/models/**/*.py"
+      instructions: >-
+        重点检查：BaseBackbone / BaseNeck / BaseHead / BaseLoss 接口契约一致性、
+        张量 shape/device/dtype 对齐、EMA 与 Lightning 训练/验证逻辑及静态类型安全。
+    - path: "src/armor_vision/deploy/**/*.py"
+      instructions: >-
+        重点检查：静态 batch=1 ONNX 与 OpenVINO IR 导出输出格式 [1, max_det, 11]、
+        禁止引入 GatherElements / ScatterND 等 OpenVINO 不友好算子，
+        以及 NNCF INT8 量化对检测头 1x1 输出层与后处理的保护。
+    - path: "configs/**/*.yaml"
+      instructions: >-
+        重点检查：Hydra 配置的 _target_ / _partial_ 路径、参数名和默认值是否与对应 Python 类签名一致。
+
+  tools:
+    ruff:
+      enabled: true
+    actionlint:
+      enabled: true
+    hadolint:
+      enabled: true
+    yamllint:
+      enabled: true
+
+chat:
+  auto_reply: true

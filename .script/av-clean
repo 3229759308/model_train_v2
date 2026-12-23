@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="${ARMOR_VISION_PATH:-$(cd -- "${SCRIPT_DIR}/.." && pwd)}"
+
+usage() {
+    cat <<'EOF'
+Usage: av-clean [cache | outputs | all]
+
+Cleans build/lint caches and/or training outputs.
+
+Targets:
+  cache    Remove .pytest_cache, .ruff_cache, __pycache__ (default)
+  outputs  Remove everything under outputs/
+  all      Remove both cache and outputs/
+EOF
+}
+
+target="${1:-cache}"
+if [[ "${target}" == "-h" || "${target}" == "--help" ]]; then
+    usage
+    exit 0
+fi
+
+cd "${ROOT_DIR}"
+
+clean_cache() {
+    echo "> Cleaning Python / lint / pytest caches..."
+    rm -rf .pytest_cache .ruff_cache .mypy_cache
+    find src tests -type d -name '__pycache__' -exec rm -rf {} + 2>/dev/null || true
+}
+
+clean_outputs() {
+    echo "> Cleaning outputs/..."
+    rm -rf outputs/*
+}
+
+case "${target}" in
+    cache)
+        clean_cache
+        ;;
+    outputs)
+        clean_outputs
+        ;;
+    all)
+        clean_cache
+        clean_outputs
+        ;;
+    *)
+        echo "> ERROR: Unknown clean target '${target}'. Expected cache, outputs, or all." >&2
+        usage >&2
+        exit 1
+        ;;
+esac
+
+echo "> Clean complete."

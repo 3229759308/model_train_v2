@@ -1,0 +1,47 @@
+#compdef av-train
+
+local root="${ARMOR_VISION_PATH:-/workspace}"
+local -a exps overrides
+local f
+
+for f in "${root}"/configs/experiment/*.yaml(N); do
+    exps+=("${f:t:r}:Experiment preset (${f:t})")
+done
+
+for f in "${root}"/configs/model/backbone/*.yaml(N); do
+    overrides+=("model/backbone=${f:t:r}:Backbone plugin")
+done
+for f in "${root}"/configs/model/neck/*.yaml(N); do
+    overrides+=("model/neck=${f:t:r}:Neck plugin")
+done
+for f in "${root}"/configs/model/head/*.yaml(N); do
+    overrides+=("model/head=${f:t:r}:Head plugin")
+done
+for f in "${root}"/configs/model/loss/*.yaml(N); do
+    overrides+=("model/loss=${f:t:r}:Loss plugin")
+done
+for f in "${root}"/configs/logger/*.yaml(N); do
+    overrides+=("logger=${f:t:r}:Experiment logger")
+done
+overrides+=(
+    'trainer.max_epochs=:Set max training epochs'
+    'data.batch_size=:Set training batch size'
+    'model.module.lr=:Set learning rate'
+    'seed=:Set random seed'
+)
+
+_arguments -C \
+    '--list[List available experiments and model plugins]' \
+    '(-h --help)'{-h,--help}'[Show help message]' \
+    '1:experiment:->exp' \
+    '*:hydra override:->override'
+
+case "${state}" in
+    exp)
+        _describe -t experiments 'experiment' exps
+        _describe -t overrides 'hydra override' overrides
+        ;;
+    override)
+        _describe -t overrides 'hydra override' overrides
+        ;;
+esac

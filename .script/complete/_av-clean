@@ -1,0 +1,5 @@
+#compdef av-clean
+
+_arguments \
+    '(-h --help)'{-h,--help}'[Show help message]' \
+    '1:target:((cache\:"Remove .pytest_cache, .ruff_cache, __pycache__" outputs\:"Remove everything under outputs/" all\:"Remove both cache and outputs/"))'

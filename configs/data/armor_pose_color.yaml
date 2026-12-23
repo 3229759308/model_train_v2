@@ -1,0 +1,27 @@
+_target_: armor_vision.data.ArmorPoseColorDataModule
+
+manifest_path: ${oc.env:ARMOR_MANIFEST_PATH,/data/exported_dataset/yolo26n_pose_color/manifest.json}
+image_root: ${oc.env:ARMOR_IMAGE_ROOT,/data/raw_data/needed label}
+
+# Fixed 640x640 RGB letterbox matching deployment contract
+input_size: [640, 640]
+
+# Recording-group split (aligned with legacy seed=0 -> 5,389 train / 1,323 val)
+val_fraction: 0.2
+split_seed: 0
+
+batch_size: 16
+val_batch_size: 16
+num_workers: 4
+pin_memory: true
+
+# Domain-safe augmentations (NO flipud, NO HSV jitter)
+hflip_prob: 0.5
+affine_prob: 0.8
+scale_range: [0.75, 1.25]
+translate_frac: 0.1
+degrees: 0.0
+min_box_size: 4.0
+
+train_limit: null
+val_limit: null

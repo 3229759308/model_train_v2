@@ -1,0 +1,4 @@
+_target_: lightning.pytorch.loggers.MLFlowLogger
+save_dir: ${hydra:runtime.output_dir}
+experiment_name: ${experiment_name}
+tracking_uri: file:./outputs/mlruns

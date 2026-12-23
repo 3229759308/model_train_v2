@@ -1,0 +1,24 @@
+#compdef av-eval
+
+local root="${ARMOR_VISION_PATH:-/workspace}"
+local -a models
+local f
+
+models+=('latest:Auto-select latest exported OpenVINO models under outputs/export')
+while IFS= read -r f; do
+    [[ -n "${f}" ]] && models+=("${f#${root}/}:Exported model")
+done < <(find "${root}/outputs" -type f \( -name '*.xml' -o -name '*.onnx' -o -name '*.ckpt' \) 2>/dev/null | sort -r)
+while IFS= read -r f; do
+    [[ -n "${f}" ]] && models+=("${f}:Legacy baseline model")
+done < <(find /data/legacy_models -maxdepth 2 -type f \( -name '*.xml' -o -name '*.onnx' \) 2>/dev/null | sort)
+
+_arguments -C \
+    '--with-legacy[Also include OpenVINO models from /data/legacy_models]' \
+    '--no-vis[Disable Top-K error gallery rendering]' \
+    '--limit[Evaluate only the first N validation images]:count:(50 100 200 500)' \
+    '(-h --help)'{-h,--help}'[Show help message]' \
+    '*:model:->model'
+
+if [[ "${state}" == "model" ]]; then
+    _describe -t models 'model' models
+fi

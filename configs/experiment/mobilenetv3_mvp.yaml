@@ -1,0 +1,25 @@
+# @package _global_
+
+defaults:
+  - override /model/backbone: mobilenetv3_large_100
+  - override /model/neck: pafpn
+  - override /model/head: decoupled_4pt_color
+  - override /model/loss: tal_ciou_wing_color
+  - override /logger: tensorboard
+
+experiment_name: mvp_mobilenetv3_large_100
+seed: 42
+
+data:
+  batch_size: 16
+  val_batch_size: 16
+  num_workers: 4
+
+trainer:
+  max_epochs: 100
+  precision: 16-mixed
+
+model:
+  module:
+    lr: 1.2e-3
+    warmup_epochs: 3

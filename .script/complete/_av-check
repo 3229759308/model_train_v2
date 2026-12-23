@@ -1,0 +1,5 @@
+#compdef av-check
+
+_arguments \
+    '--fast[Skip pytest unit tests]' \
+    '(-h --help)'{-h,--help}'[Show help message]'

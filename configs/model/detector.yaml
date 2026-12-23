@@ -1,0 +1,26 @@
+defaults:
+  - backbone: hgnetv2_b0
+  - neck: pafpn
+  - head: decoupled_4pt_color
+  - loss: tal_ciou_wing_color
+  - _self_
+
+detector:
+  _target_: armor_vision.models.ArmorDetector
+  backbone: ${model.backbone}
+  neck: ${model.neck}
+  head: ${model.head}
+
+module:
+  _target_: armor_vision.models.ArmorLitModule
+  lr: 1.0e-3
+  weight_decay: 1.0e-2
+  warmup_epochs: 3
+  min_lr_ratio: 0.01
+  use_ema: true
+  ema_decay: 0.9998
+  val_conf_thresholds: [0.25, 0.50, 0.70]
+  primary_conf_thres: 0.70
+  nms_iou: 0.45
+  max_det: 100
+  val_use_fast_nms: true

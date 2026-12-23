@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+build/
+dist/
+
+# Environments & local overrides
+.env
+.venv/
+venv/
+
+# Training outputs, checkpoints, experiment logs (never commit!)
+outputs/
+multirun/
+mlruns/
+swanlog/
+lightning_logs/
+*.ckpt
+*.onnx
+*.xml
+*.bin
+
+# IDE / OS / AI agent local dirs
+.vscode/*.log
+.agents/
+.codex/
+.DS_Store

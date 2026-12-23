@@ -1,0 +1,5 @@
+# Requires optional dependency: pip install '.[swanlab]'
+_target_: swanlab.integration.pytorch_lightning.SwanLabLogger
+project: armor_vision
+experiment_name: ${experiment_name}
+logdir: ${hydra:runtime.output_dir}/swanlog

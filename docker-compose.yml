@@ -1,0 +1,72 @@
+services:
+  armor-vision:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      network: host
+      args:
+        USER_UID: ${USER_UID:-1000}
+        USER_GID: ${USER_GID:-1000}
+        HTTP_PROXY: ${HTTP_PROXY:-}
+        HTTPS_PROXY: ${HTTPS_PROXY:-}
+        NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1}
+    image: armor-vision-v2:latest
+    container_name: armor-vision-v2
+    init: true
+    stdin_open: true
+    tty: true
+    network_mode: host
+    shm_size: 8g
+    ipc: host
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    environment:
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      ALL_PROXY: ${ALL_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1}
+      http_proxy: ${http_proxy:-}
+      https_proxy: ${https_proxy:-}
+      all_proxy: ${all_proxy:-}
+      no_proxy: ${no_proxy:-localhost,127.0.0.1}
+      ARMOR_MANIFEST_PATH: /data/exported_dataset/yolo26n_pose_color/manifest.json
+      ARMOR_IMAGE_ROOT: /data/raw_data/needed label
+      HF_HOME: /cache/huggingface
+      TORCH_HOME: /cache/torch
+    volumes:
+      - type: bind
+        source: .
+        target: /workspace
+      - type: bind
+        source: ${ARMOR_EXPORTED_DATASET_DIR:-../model train/exported dataset}
+        target: /data/exported_dataset
+        read_only: true
+      - type: bind
+        source: ${ARMOR_RAW_DATA_DIR:-../model train/data}
+        target: /data/raw_data
+        read_only: true
+      - type: bind
+        source: ${ARMOR_LEGACY_MODELS_DIR:-../model train/runs/pose_color/exports}
+        target: /data/legacy_models
+        read_only: true
+      - armor_vision_cache:/cache
+
+  tensorboard:
+    image: armor-vision-v2:latest
+    container_name: armor-vision-v2-tb
+    profiles: ["tb"]
+    network_mode: host
+    command: tensorboard --logdir /workspace/outputs --host 0.0.0.0 --port ${TB_PORT:-6006}
+    volumes:
+      - type: bind
+        source: ./outputs
+        target: /workspace/outputs
+        read_only: true
+
+volumes:
+  armor_vision_cache:

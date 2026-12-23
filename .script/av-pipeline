@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="${ARMOR_VISION_PATH:-$(cd -- "${SCRIPT_DIR}/.." && pwd)}"
+
+usage() {
+    cat <<'EOF'
+Usage: av-pipeline [experiment] [options] [hydra train overrides...]
+
+Runs the full end-to-end workflow:
+  1. Train (av-train)
+  2. Export latest best checkpoint to ONNX + OpenVINO IR (av-export)
+  3. Evaluate & compare against legacy baselines (av-eval)
+
+Options:
+  --int8        Also run NNCF INT8 PTQ during export
+  --no-legacy   Do not include /data/legacy_models in evaluation comparison
+  -h, --help    Show this help message
+
+Examples:
+  av-pipeline baseline_mvp --int8
+  av-pipeline mobilenetv3_mvp --int8 trainer.max_epochs=50
+EOF
+}
+
+export_flags=()
+eval_flags=(--with-legacy)
+train_args=()
+
+while (($# > 0)); do
+    case "$1" in
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        --int8)
+            export_flags+=(--int8)
+            shift
+            ;;
+        --no-legacy)
+            eval_flags=()
+            shift
+            ;;
+        *)
+            train_args+=("$1")
+            shift
+            ;;
+    esac
+done
+
+cd "${ROOT_DIR}"
+
+echo "=== [1/3] Training ==="
+"${SCRIPT_DIR}/av-train" "${train_args[@]}"
+
+echo "=== [2/3] Exporting Latest Checkpoint ==="
+"${SCRIPT_DIR}/av-export" latest "${export_flags[@]}"
+
+echo "=== [3/3] Evaluating & Comparing ==="
+"${SCRIPT_DIR}/av-eval" latest "${eval_flags[@]}"
+
+echo "> Pipeline complete!"

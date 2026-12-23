@@ -1,0 +1,8 @@
+_target_: armor_vision.models.heads.Decoupled4PtColorHead
+_partial_: true
+feat_channels: 96
+num_classes: 2
+num_colors: 3
+num_corners: 4
+act: silu
+prior_prob: 0.01

@@ -1,0 +1,22 @@
+#compdef av-export
+
+local root="${ARMOR_VISION_PATH:-/workspace}"
+local -a ckpts
+local f
+
+ckpts+=('latest:Auto-select newest best checkpoint under outputs/train')
+while IFS= read -r f; do
+    [[ -n "${f}" ]] && ckpts+=("${f#${root}/}:Checkpoint file")
+done < <(find "${root}/outputs" -type f -name '*.ckpt' 2>/dev/null | sort -r)
+
+_arguments -C \
+    '--int8[Enable NNCF INT8 PTQ quantization]' \
+    '--fp16[Compress OpenVINO FP32 weights to FP16]' \
+    '--no-bench[Skip OpenVINO CPU latency benchmark]' \
+    '(-h --help)'{-h,--help}'[Show help message]' \
+    '1:checkpoint:->ckpt' \
+    '*:hydra override:(input_size=[480,640] input_size=[640,640] max_det=100 quantize.subset_size=300)'
+
+if [[ "${state}" == "ckpt" ]]; then
+    _describe -t checkpoints 'checkpoint' ckpts
+fi

@@ -1,0 +1,12 @@
+_target_: armor_vision.models.losses.ArmorDetectionLoss
+cls_weight: 1.0
+box_weight: 7.5
+kpt_weight: 12.0
+color_weight: 1.0
+kpt_loss_type: wing
+wing_width: 10.0
+wing_curvature: 2.0
+tal_topk: 10
+tal_alpha: 0.5
+tal_beta: 6.0
+color_label_smoothing: 0.0

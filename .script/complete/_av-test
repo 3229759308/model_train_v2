@@ -1,0 +1,23 @@
+#compdef av-test
+
+local root="${ARMOR_VISION_PATH:-/workspace}"
+local -a targets
+local tf fn
+
+for tf in "${root}"/tests/test_*.py(N); do
+    targets+=("${tf#${root}/}:Test file")
+    while IFS= read -r fn; do
+        [[ -n "${fn}" ]] && targets+=("${fn}:Test function (${tf:t})")
+    done < <(sed -n 's/^def \(test_[A-Za-z0-9_]*\).*/\1/p' "${tf}")
+done
+
+_arguments -C \
+    '-x[Stop after first failure]' \
+    '-s[Show print output (disable capture)]' \
+    '-k[Filter tests by keyword expression]:keyword:' \
+    '(-h --help)'{-h,--help}'[Show help message]' \
+    '*:test target:->target'
+
+if [[ "${state}" == "target" ]]; then
+    _describe -t tests 'test target' targets
+fi

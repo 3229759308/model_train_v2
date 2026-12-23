@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="${ARMOR_VISION_PATH:-$(cd -- "${SCRIPT_DIR}/.." && pwd)}"
+
+usage() {
+    cat <<'EOF'
+Usage: av-export [latest | checkpoint.ckpt] [options] [hydra overrides...]
+
+Exports a Lightning checkpoint to static ONNX and OpenVINO 2025.2 IR.
+
+Options:
+  --int8       Enable NNCF INT8 PTQ quantization (quantize.enable=true)
+  --fp16       Compress OpenVINO FP32 IR weights to FP16
+  --no-bench   Skip OpenVINO CPU latency benchmark after export
+  -h, --help   Show this help message
+
+Examples:
+  av-export                        # Export latest best checkpoint (FP32)
+  av-export latest --int8          # Export latest checkpoint + INT8 PTQ
+  av-export path/to/best.ckpt --int8 input_size=[480,640]
+EOF
+}
+
+find_latest_ckpt() {
+    local best
+    best="$(
+        find "${ROOT_DIR}/outputs/train" -type f -name '*.ckpt' ! -name 'last.ckpt' \
+            -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -n 1 | cut -d' ' -f2-
+    )"
+    if [[ -n "${best}" ]]; then
+        echo "${best}"
+        return 0
+    fi
+    find "${ROOT_DIR}/outputs/train" -type f -name '*.ckpt' \
+        -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -n 1 | cut -d' ' -f2-
+}
+
+ckpt=""
+overrides=()
+
+while (($# > 0)); do
+    case "$1" in
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        --int8)
+            overrides+=("quantize.enable=true")
+            shift
+            ;;
+        --fp16)
+            overrides+=("compress_to_fp16=true")
+            shift
+            ;;
+        --no-bench)
+            overrides+=("bench_iters=0")
+            shift
+            ;;
+        latest)
+            ckpt="latest"
+            shift
+            ;;
+        *=*)
+            overrides+=("$1")
+            shift
+            ;;
+        -*)
+            echo "> ERROR: Unknown option: $1" >&2
+            usage >&2
+            exit 1
+            ;;
+        *)
+            if [[ -z "${ckpt}" ]]; then
+                ckpt="$1"
+            else
+                overrides+=("$1")
+            fi
+            shift
+            ;;
+    esac
+done
+
+cd "${ROOT_DIR}"
+
+if [[ -z "${ckpt}" || "${ckpt}" == "latest" ]]; then
+    ckpt="$(find_latest_ckpt)"
+    if [[ -z "${ckpt}" ]]; then
+        echo "> ERROR: No .ckpt files found under ${ROOT_DIR}/outputs/train." >&2
+        exit 1
+    fi
+    echo "> Auto-selected latest checkpoint: ${ckpt#${ROOT_DIR}/}"
+fi
+
+echo "> Running: armor-export checkpoint=${ckpt} ${overrides[*]}"
+exec armor-export "checkpoint=${ckpt}" "${overrides[@]}"

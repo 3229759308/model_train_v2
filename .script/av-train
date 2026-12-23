@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="${ARMOR_VISION_PATH:-$(cd -- "${SCRIPT_DIR}/.." && pwd)}"
+
+usage() {
+    cat <<'EOF'
+Usage: av-train [experiment] [hydra overrides...]
+
+Launches armor-train with an experiment preset from configs/experiment/.
+
+Options:
+  --list      List available experiments, backbones, necks, heads, losses, loggers
+  -h, --help  Show this help message
+
+Examples:
+  av-train                                           # Default: baseline_mvp
+  av-train mobilenetv3_mvp                           # Run mobilenetv3_mvp preset
+  av-train baseline_mvp trainer.max_epochs=20        # Override epochs
+  av-train baseline_mvp model/backbone=resnet18d     # Hot-swap backbone plugin
+EOF
+}
+
+list_plugins() {
+    echo "Experiments:"
+    for f in "${ROOT_DIR}"/configs/experiment/*.yaml; do
+        [[ -e "$f" ]] && echo "  - $(basename "${f%.yaml}")"
+    done
+    for group in backbone neck head loss; do
+        local label="${group}s"
+        [[ "${group}" == "loss" ]] && label="losses"
+        echo "Model ${label} (model/${group}=...):"
+        for f in "${ROOT_DIR}/configs/model/${group}"/*.yaml; do
+            [[ -e "$f" ]] && echo "  - $(basename "${f%.yaml}")"
+        done
+    done
+    echo "Loggers (logger=...):"
+    for f in "${ROOT_DIR}"/configs/logger/*.yaml; do
+        [[ -e "$f" ]] && echo "  - $(basename "${f%.yaml}")"
+    done
+}
+
+if (($# > 0)); then
+    case "$1" in
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        --list)
+            list_plugins
+            exit 0
+            ;;
+    esac
+fi
+
+cd "${ROOT_DIR}"
+
+overrides=()
+if (($# == 0)); then
+    overrides+=("experiment=baseline_mvp")
+elif [[ "$1" != *=* && "$1" != -* ]]; then
+    exp="$1"
+    shift
+    if [[ ! -f "${ROOT_DIR}/configs/experiment/${exp}.yaml" ]]; then
+        echo "> ERROR: Unknown experiment '${exp}'." >&2
+        list_plugins >&2
+        exit 1
+    fi
+    overrides+=("experiment=${exp}")
+fi
+overrides+=("$@")
+
+echo "> Running: armor-train ${overrides[*]}"
+exec armor-train "${overrides[@]}"

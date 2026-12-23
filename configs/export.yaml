@@ -1,0 +1,26 @@
+defaults:
+  - data: armor_pose_color
+  - _self_
+
+task_name: export
+checkpoint: null
+output_dir: null
+stem: null
+prefer_ema: true
+input_size: [640, 640]
+max_det: 100
+nms_iou: 0.45
+opset_version: 17
+compress_to_fp16: false
+bench_iters: 150
+
+quantize:
+  enable: false
+  subset_size: 300
+  seed: 0
+  preset: mixed
+  fast_bias_correction: true
+
+hydra:
+  run:
+    dir: outputs/${task_name}/${now:%Y-%m-%d_%H-%M-%S}

@@ -1,0 +1,4 @@
+_target_: lightning.pytorch.loggers.TensorBoardLogger
+save_dir: ${hydra:runtime.output_dir}
+name: tensorboard
+default_hp_metric: false

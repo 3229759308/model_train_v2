@@ -1,0 +1,5 @@
+#compdef av-tb
+
+_arguments \
+    '(-h --help)'{-h,--help}'[Show help message]' \
+    '1:port:((6006\:"Default TensorBoard port" 6007\:"Alternate port" 8080\:"HTTP alternate port"))'

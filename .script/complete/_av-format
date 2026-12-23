@@ -1,0 +1,5 @@
+#compdef av-format
+
+_arguments \
+    '--check[Check lint and formatting without modifying files]' \
+    '(-h --help)'{-h,--help}'[Show help message]'

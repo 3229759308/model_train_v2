@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="${ARMOR_VISION_PATH:-$(cd -- "${SCRIPT_DIR}/.." && pwd)}"
+
+usage() {
+    cat <<'EOF'
+Usage: av-format [--check]
+
+Formats and auto-fixes src/ and tests/ using Ruff.
+
+Options:
+  --check     Check formatting & lint without modifying files
+  -h, --help  Show this help message
+EOF
+}
+
+check_only=false
+if (($# > 0)); then
+    case "$1" in
+        --check)
+            check_only=true
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "> ERROR: Unknown option: $1" >&2
+            usage >&2
+            exit 1
+            ;;
+    esac
+fi
+
+cd "${ROOT_DIR}"
+
+if [[ "${check_only}" == true ]]; then
+    ruff check src tests
+    ruff format --check src tests
+else
+    ruff check --fix src tests
+    ruff format src tests
+fi

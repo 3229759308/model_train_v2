@@ -1,0 +1,25 @@
+defaults:
+  - data: armor_pose_color
+  - model: detector
+  - trainer: default
+  - logger: tensorboard
+  - experiment: null
+  - _self_
+
+seed: 42
+task_name: train
+experiment_name: baseline
+resume_from: null
+use_rich_progress: true
+
+checkpoint:
+  monitor: val/score
+  mode: max
+  save_top_k: 3
+
+hydra:
+  run:
+    dir: outputs/${task_name}/${experiment_name}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: outputs/multirun/${experiment_name}/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}

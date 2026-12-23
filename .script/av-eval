@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="${ARMOR_VISION_PATH:-$(cd -- "${SCRIPT_DIR}/.." && pwd)}"
+
+usage() {
+    cat <<'EOF'
+Usage: av-eval [latest | model1 model2 ...] [options] [hydra overrides...]
+
+Evaluates and compares one or more models (.xml / .onnx / .ckpt) side-by-side.
+
+Options:
+  --with-legacy   Also include OpenVINO .xml models from /data/legacy_models
+  --no-vis        Disable Top-K error gallery rendering (visualize_top_k=0)
+  --limit N       Evaluate only the first N validation images
+  -h, --help      Show this help message
+
+Examples:
+  av-eval latest --with-legacy                # Compare latest export vs legacy baselines
+  av-eval outputs/export/.../best.xml         # Evaluate a specific OpenVINO model
+  av-eval latest --limit 100 --no-vis         # Fast sanity check on 100 images
+EOF
+}
+
+find_latest_export_models() {
+    local latest_dir
+    latest_dir="$(
+        find "${ROOT_DIR}/outputs/export" -mindepth 1 -maxdepth 2 -type f -name '*.xml' \
+            -printf '%T@ %h\n' 2>/dev/null | sort -nr | head -n 1 | cut -d' ' -f2-
+    )"
+    if [[ -n "${latest_dir}" ]]; then
+        find "${latest_dir}" -maxdepth 1 -type f -name '*.xml' | sort
+    fi
+}
+
+models=()
+overrides=()
+use_latest=false
+with_legacy=false
+
+while (($# > 0)); do
+    case "$1" in
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        latest)
+            use_latest=true
+            shift
+            ;;
+        --with-legacy)
+            with_legacy=true
+            shift
+            ;;
+        --no-vis)
+            overrides+=("visualize_top_k=0")
+            shift
+            ;;
+        --limit)
+            if (($# < 2)); then
+                echo "> ERROR: --limit requires an integer argument." >&2
+                exit 1
+            fi
+            overrides+=("limit=$2")
+            shift 2
+            ;;
+        *=*)
+            overrides+=("$1")
+            shift
+            ;;
+        -*)
+            echo "> ERROR: Unknown option: $1" >&2
+            usage >&2
+            exit 1
+            ;;
+        *)
+            models+=("$1")
+            shift
+            ;;
+    esac
+done
+
+cd "${ROOT_DIR}"
+
+if [[ "${use_latest}" == true || ${#models[@]} -eq 0 ]]; then
+    mapfile -t latest_xmls < <(find_latest_export_models)
+    if ((${#latest_xmls[@]} == 0)); then
+        echo "> ERROR: No exported .xml models found under ${ROOT_DIR}/outputs/export." >&2
+        exit 1
+    fi
+    models+=("${latest_xmls[@]}")
+fi
+
+if [[ "${with_legacy}" == true && -d /data/legacy_models ]]; then
+    mapfile -t legacy_xmls < <(find /data/legacy_models -maxdepth 2 -type f -name '*.xml' | sort)
+    models+=("${legacy_xmls[@]}")
+fi
+
+if ((${#models[@]} == 0)); then
+    echo "> ERROR: No models specified." >&2
+    usage >&2
+    exit 1
+fi
+
+# Format Hydra list safely: models=['path1','path2',...]
+joined=""
+for m in "${models[@]}"; do
+    [[ -n "${joined}" ]] && joined+=","
+    joined+="'${m}'"
+done
+
+echo "> Evaluating ${#models[@]} model(s):"
+printf '  - %s\n' "${models[@]}"
+exec armor-eval "models=[${joined}]" "${overrides[@]}"

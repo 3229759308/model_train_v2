@@ -1,0 +1,5 @@
+_target_: armor_vision.models.necks.PAFPN
+_partial_: true
+out_channels: [96, 128, 192]
+num_blocks: 1
+act: silu

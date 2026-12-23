@@ -1,0 +1,28 @@
+# Local hooks run the exact pinned tools in the project environment:
+# - No extra network clone/venv build on first commit
+# - Zero version drift between `make check`, VS Code, and git hooks
+# - `basedpyright` sees all installed ML dependencies (torch, lightning, openvino, etc.)
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: ruff check
+        language: system
+        types: [python]
+        files: ^(src|tests)/
+
+      - id: ruff-format-check
+        name: ruff format --check
+        entry: ruff format --check
+        language: system
+        types: [python]
+        files: ^(src|tests)/
+
+      - id: basedpyright
+        name: basedpyright
+        entry: basedpyright
+        language: system
+        types: [python]
+        files: ^(src|tests)/
+        pass_filenames: false

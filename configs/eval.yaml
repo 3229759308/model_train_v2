@@ -1,0 +1,17 @@
+defaults:
+  - data: armor_pose_color
+  - _self_
+
+task_name: eval
+models: []
+backend: openvino
+conf_thresholds: [0.25, 0.50, 0.70]
+primary_conf: 0.70
+iou_thres: 0.5
+bench_iters: 150
+limit: null
+visualize_top_k: 12
+
+hydra:
+  run:
+    dir: outputs/${task_name}/${now:%Y-%m-%d_%H-%M-%S}

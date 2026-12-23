@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="${ARMOR_VISION_PATH:-$(cd -- "${SCRIPT_DIR}/.." && pwd)}"
+
+usage() {
+    cat <<'EOF'
+Usage: av-test [test-keyword | test-file | pytest-options...]
+
+Runs pytest on the project test suite.
+
+Examples:
+  av-test                     # Run all tests
+  av-test flip                # Run tests matching keyword 'flip' (-k)
+  av-test tests/test_metrics.py
+  av-test -x -s               # Pass raw pytest flags
+EOF
+}
+
+if (($# > 0)) && [[ "$1" == "-h" || "$1" == "--help" ]]; then
+    usage
+    exit 0
+fi
+
+cd "${ROOT_DIR}"
+
+pytest_args=(-v)
+if (($# > 0)) && [[ "$1" != -* && ! -e "$1" ]]; then
+    pytest_args+=(-k "$1")
+    shift
+fi
+pytest_args+=("$@")
+
+echo "> Running: pytest ${pytest_args[*]}"
+exec pytest "${pytest_args[@]}"
