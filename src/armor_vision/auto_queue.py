@@ -356,9 +356,56 @@ def find_latest_train_run_dir(outputs_train_dir: Path) -> Path | None:
     return candidates[0][1]
 
 
+def _is_armor_train_argv(argv: Sequence[str]) -> bool:
+    """Return True only when `argv` is an actual `armor-train` / `armor_vision.train` process.
+
+    Avoids false positives on wrapper shells (`zsh -c "... armor-train ... && av-auto ..."`) or
+    `tmux` server command lines whose arguments merely mention `armor-train` as a string.
+    """
+    args = [arg for arg in argv if arg]
+    if not args:
+        return False
+    exe = Path(args[0]).name
+    if exe == "armor-train":
+        return True
+    if exe.startswith("python"):
+        if len(args) >= 2 and (
+            Path(args[1]).name == "armor-train"
+            or args[1].replace("\\", "/").endswith("armor_vision/train.py")
+        ):
+            return True
+        for idx in range(1, len(args) - 1):
+            if args[idx] == "-m" and args[idx + 1] == "armor_vision.train":
+                return True
+    return False
+
+
+def _ancestor_pids(pid: int, proc_root: Path = Path("/proc")) -> set[int]:
+    """Walk `/proc/<pid>/stat` parent links to collect `pid` and all its ancestors."""
+    seen: set[int] = set()
+    cur = pid
+    while cur > 0 and cur not in seen:
+        seen.add(cur)
+        try:
+            stat_text = (proc_root / str(cur) / "stat").read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            break
+        _, sep, after_comm = stat_text.rpartition(")")
+        if not sep:
+            break
+        fields = after_comm.split()
+        if len(fields) < 2 or not fields[1].isdigit():
+            break
+        ppid = int(fields[1])
+        if ppid == cur:
+            break
+        cur = ppid
+    return seen
+
+
 def find_active_train_pids() -> list[int]:
-    """Return PIDs of currently running `armor-train` processes (excluding self)."""
-    my_pid = os.getpid()
+    """Return PIDs of currently running `armor-train` processes (excluding self & ancestors)."""
+    excluded = _ancestor_pids(os.getpid())
     pids: list[int] = []
     proc_root = Path("/proc")
     if not proc_root.is_dir():
@@ -368,15 +415,14 @@ def find_active_train_pids() -> list[int]:
         if not entry.name.isdigit():
             continue
         pid = int(entry.name)
-        if pid == my_pid:
+        if pid in excluded:
             continue
         try:
-            cmdline = (
-                (entry / "cmdline").read_bytes().replace(b"\x00", b" ").decode("utf-8", "ignore")
-            )
+            raw = (entry / "cmdline").read_bytes()
         except OSError:
             continue
-        if "armor-train" in cmdline or "armor_vision.train" in cmdline:
+        argv = [part.decode("utf-8", "ignore") for part in raw.split(b"\x00") if part]
+        if _is_armor_train_argv(argv):
             pids.append(pid)
     return sorted(pids)
 
