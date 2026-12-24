@@ -3,8 +3,8 @@ defaults:
   - model: detector
   - trainer: default
   - logger: tensorboard
-  - experiment: null
   - _self_
+  - experiment: null
 
 seed: 42
 task_name: train

@@ -34,8 +34,9 @@ services:
       https_proxy: ${https_proxy:-}
       all_proxy: ${all_proxy:-}
       no_proxy: ${no_proxy:-localhost,127.0.0.1}
-      ARMOR_MANIFEST_PATH: /data/exported_dataset/yolo26n_pose_color/manifest.json
-      ARMOR_IMAGE_ROOT: /data/raw_data/needed label
+      ARMOR_MANIFEST_PATH: /data/datasets/v1_raw_6712/manifest.json
+      ARMOR_MODELS_DIR: /data/models
+      ARMOR_EXPORT_DIR: /data/models/releases
       HF_HOME: /cache/huggingface
       TORCH_HOME: /cache/torch
     volumes:
@@ -45,7 +46,7 @@ services:
       - type: bind
         source: ${ARMOR_DATA_DIR:-../data}
         target: /data
-        read_only: true
+        read_only: false
       - armor_vision_cache:/cache
 
   tensorboard:

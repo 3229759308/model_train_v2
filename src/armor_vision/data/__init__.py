@@ -12,12 +12,15 @@ from .schema import (
     NUM_CORNERS,
     OUTPUT_FIELDS,
     POINT_NAMES,
+    RAW_TO_COMPACT_CLASS_ID,
     DatasetCatalog,
     SampleRecord,
     load_manifest,
+    load_shenzhen_label_dir,
     read_label_file,
+    read_shenzhen_json_label,
 )
-from .split import RecordingSplit, split_by_recording
+from .split import RecordingSplit, load_explicit_split, recording_group_id, split_by_recording
 from .transforms import (
     LetterboxMeta,
     TrainAugmentConfig,
@@ -41,6 +44,7 @@ __all__ = [
     "NUM_CORNERS",
     "OUTPUT_FIELDS",
     "POINT_NAMES",
+    "RAW_TO_COMPACT_CLASS_ID",
     "RecordingSplit",
     "SampleRecord",
     "TrainAugmentConfig",
@@ -48,8 +52,12 @@ __all__ = [
     "ValTransformPipeline",
     "collate_armor_batch",
     "letterbox_image",
+    "load_explicit_split",
     "load_manifest",
+    "load_shenzhen_label_dir",
     "preprocess_bgr_to_tensor",
     "read_label_file",
+    "read_shenzhen_json_label",
+    "recording_group_id",
     "split_by_recording",
 ]

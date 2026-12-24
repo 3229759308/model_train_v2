@@ -53,7 +53,7 @@ Clean, modular, **Ultralytics-free** pure-PyTorch + Lightning + Hydra training, 
 6. Compare new models and legacy baselines side-by-side on the exact 1,323-image validation split:
 
    ```bash
-   make eval ARGS="'models=[outputs/export/.../best.xml,outputs/export/.../best_ptq_int8.xml,/data/legacy_models/yolo26n_pose_color_qat_int8.xml]'"
+   make eval ARGS="'models=[outputs/export/.../best.xml,outputs/export/.../best_ptq_int8.xml,/data/models/baselines/yolo26n_pose_color_qat_int8.xml]'"
    ```
 
 7. Launch TensorBoard:

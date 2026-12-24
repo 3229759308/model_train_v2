@@ -24,7 +24,7 @@ overrides+=(
 
 _arguments -C \
     '--int8[Also run NNCF INT8 PTQ during export]' \
-    '--no-legacy[Exclude /data/legacy_models from evaluation comparison]' \
+    '--no-legacy[Exclude /data/models/baselines from evaluation comparison]' \
     '(-h --help)'{-h,--help}'[Show help message]' \
     '1:experiment:->exp' \
     '*:hydra override:->override'

@@ -1,7 +1,7 @@
 _target_: armor_vision.data.ArmorPoseColorDataModule
 
-manifest_path: ${oc.env:ARMOR_MANIFEST_PATH,/data/exported_dataset/yolo26n_pose_color/manifest.json}
-image_root: ${oc.env:ARMOR_IMAGE_ROOT,/data/raw_data/needed label}
+manifest_path: ${oc.env:ARMOR_MANIFEST_PATH,/data/datasets/v1_raw_6712/manifest.json}
+image_root: ${oc.env:ARMOR_IMAGE_ROOT,null}
 
 # Fixed 640x640 RGB letterbox matching deployment contract
 input_size: [640, 640]

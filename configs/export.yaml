@@ -4,7 +4,7 @@ defaults:
 
 task_name: export
 checkpoint: null
-output_dir: null
+output_dir: ${oc.env:ARMOR_EXPORT_DIR,/data/models/releases}
 stem: null
 prefer_ema: true
 input_size: [640, 640]

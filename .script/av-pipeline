@@ -15,7 +15,7 @@ Runs the full end-to-end workflow:
 
 Options:
   --int8        Also run NNCF INT8 PTQ during export
-  --no-legacy   Do not include /data/legacy_models in evaluation comparison
+  --no-legacy   Do not include /data/models/baselines in evaluation comparison
   -h, --help    Show this help message
 
 Examples:

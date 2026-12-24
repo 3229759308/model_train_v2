@@ -77,16 +77,99 @@ def test_recording_group_split_has_zero_leakage(tmp_path: Path):
     assert train_keys.isdisjoint(val_keys)
 
 
-def test_real_dataset_split_matches_legacy_baseline():
-    manifest_env = os.environ.get(
-        "ARMOR_MANIFEST_PATH",
-        "/data/exported_dataset/yolo26n_pose_color/manifest.json",
+def test_shenzhen_json_label_dir_loader_and_validation(tmp_path: Path):
+    img_dir = tmp_path / "needed label"
+    lbl_dir = tmp_path / "needed label_shenzhen_labels"
+    img_dir.mkdir(parents=True)
+    lbl_dir.mkdir(parents=True)
+
+    for rec_idx in range(3):
+        for frame_idx in range(3):
+            img_name = f"rec{rec_idx}_f{frame_idx:04d}.png"
+            Image.fromarray(np.zeros((120, 160, 3), dtype=np.uint8)).save(img_dir / img_name)
+            raw_cls = 3 if frame_idx % 2 == 0 else 6
+            raw_col = frame_idx % 3
+            payload = {
+                "schema_version": 1,
+                "image": {"relative_path": img_name, "width": 160, "height": 120},
+                "reviewed": True,
+                "annotations": [
+                    {
+                        "id": f"ann-{rec_idx}-{frame_idx}",
+                        "color_id": raw_col,
+                        "class_id": raw_cls,
+                        "points": [[-5.0, 20.0], [20.0, 60.0], [60.0, 60.0], [60.0, 20.0]],
+                    }
+                ],
+            }
+            (lbl_dir / f"{img_name}.json").write_text(
+                json.dumps(payload, ensure_ascii=False), encoding="utf-8"
+            )
+
+    # load_manifest accepts the Shenzhen JSON directory directly and auto-resolves sibling image_root
+    catalog = load_manifest(lbl_dir)
+    assert len(catalog.records) == 9
+    assert catalog.image_root == img_dir.resolve()
+    assert catalog.records[0].class_ids.tolist() == [0]  # raw 3 -> compact 0
+    assert catalog.records[1].class_ids.tolist() == [1]  # raw 6 -> compact 1
+    assert catalog.records[0].kpt_visible[0].tolist() == [False, True, True, True]
+    assert catalog.records[0].bboxes_xyxy[0, 0] == 0.0
+
+    # Reject unknown raw class_id loudly
+    bad_json = lbl_dir / "rec0_f0000.png.json"
+    bad_payload = json.loads(bad_json.read_text(encoding="utf-8"))
+    bad_payload["annotations"][0]["class_id"] = 99
+    bad_json.write_text(json.dumps(bad_payload, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(ValueError, match="raw class_id"):
+        load_manifest(lbl_dir)
+
+
+def test_explicit_splits_json_and_validation(tmp_path: Path):
+    manifest_path = _write_synthetic_dataset(tmp_path)
+    splits_file = tmp_path / "splits.json"
+    splits_file.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "train_recordings": ["rec0", "rec1", "rec2", "rec3"],
+                "val_recordings": ["rec4"],
+            }
+        ),
+        encoding="utf-8",
     )
-    manifest_path = Path(manifest_env)
-    if not manifest_path.is_file():
-        pytest.skip(f"Real dataset manifest not mounted at {manifest_path}")
 
     catalog = load_manifest(manifest_path)
+    split = split_by_recording(catalog, val_fraction=0.4, seed=99)
+    assert len(split.train) == 16
+    assert len(split.val) == 4
+    assert {r.relative_image.stem.split("_")[0] for r in split.val} == {"rec4"}
+
+    # Overlapping recording must fail loudly
+    splits_file.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "train_recordings": ["rec0", "rec1", "rec2", "rec3", "rec4"],
+                "val_recordings": ["rec4"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Overlapping"):
+        split_by_recording(catalog)
+
+
+def test_real_dataset_split_matches_legacy_baseline():
+    candidates = [
+        Path(os.environ.get("ARMOR_MANIFEST_PATH", "")),
+        Path("/data/datasets/v1_raw_6712/manifest.json"),
+        Path("/data/needed label_shenzhen_labels"),
+    ]
+    dataset_path = next((p for p in candidates if str(p) and p.exists()), None)
+    if dataset_path is None:
+        pytest.skip("Real dataset not mounted under /data")
+
+    catalog = load_manifest(dataset_path)
     split = split_by_recording(catalog, val_fraction=0.2, seed=0)
 
     # Exact baseline contract from armor_vision_rewrite_guide.md
