@@ -7,6 +7,7 @@ from pathlib import Path
 from armor_vision.auto_queue import (
     ConvergenceConfig,
     EpochMetrics,
+    _is_armor_train_argv,
     assess_convergence,
     infer_experiment_from_run_dir,
     select_best_checkpoint,
@@ -97,3 +98,18 @@ def test_select_best_checkpoint_and_infer_experiment(tmp_path: Path):
         encoding="utf-8",
     )
     assert infer_experiment_from_run_dir(tmp_path) == "phase1_hgnetv2_b0"
+
+
+def test_is_armor_train_argv_ignores_wrapper_shells_and_tmux():
+    assert _is_armor_train_argv(["/opt/conda/bin/python3.11", "/opt/conda/bin/armor-train"])
+    assert _is_armor_train_argv(["python3", "-m", "armor_vision.train", "experiment=foo"])
+    assert _is_armor_train_argv(["armor-train", "experiment=foo"])
+    assert _is_armor_train_argv(["python", "/workspace/src/armor_vision/train.py"])
+
+    # Wrapper shells / tmux / auto_queue itself must NEVER match
+    assert not _is_armor_train_argv(["zsh", "-c", "armor-train experiment=foo && av-auto"])
+    assert not _is_armor_train_argv(["tmux", "new-session", "-d", "armor-train && av-auto"])
+    assert not _is_armor_train_argv(
+        ["python3", "-m", "armor_vision.auto_queue", "--watch-experiment", "foo"]
+    )
+    assert not _is_armor_train_argv([])
