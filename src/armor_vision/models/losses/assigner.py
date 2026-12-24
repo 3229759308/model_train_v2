@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
-from .bbox_ops import pairwise_box_iou
+from .bbox_ops import pairwise_box_iou, pairwise_kpt_oks
 
 
 @dataclass(slots=True)
@@ -16,22 +16,26 @@ class AssignmentResult:
 
     fg_mask: Tensor  # (A,) bool
     assigned_gt_idx: Tensor  # (A,) int64 index into image GTs (valid where fg_mask=True)
-    target_scores: Tensor  # (A, num_classes) float32 soft IoU-aligned class targets
+    target_scores: Tensor  # (A, num_classes) float32 soft IoU/OKS-aligned class targets
 
 
 class TaskAlignedAssigner:
-    """Assigns ground-truth instances to anchor points using classification-IoU alignment."""
+    """Assigns ground-truth instances to anchor points using cls-IoU-OKS alignment."""
 
     def __init__(
         self,
         topk: int = 10,
         alpha: float = 0.5,
         beta: float = 6.0,
+        gamma: float = 0.0,
+        oks_sigma: float = 0.08,
         eps: float = 1e-9,
     ):
         self.topk = int(topk)
         self.alpha = float(alpha)
         self.beta = float(beta)
+        self.gamma = float(gamma)
+        self.oks_sigma = float(oks_sigma)
         self.eps = float(eps)
 
     @torch.no_grad()
@@ -42,6 +46,9 @@ class TaskAlignedAssigner:
         anchor_points: Tensor,  # (A, 2) xy in input pixels
         gt_boxes: Tensor,  # (G, 4) xyxy in input pixels
         gt_labels: Tensor,  # (G,) int64
+        pred_kpts: Tensor | None = None,  # (A, 4, 2) xy in input pixels
+        gt_kpts: Tensor | None = None,  # (G, 4, 2) xy in input pixels
+        gt_vis: Tensor | None = None,  # (G, 4) bool
     ) -> AssignmentResult:
         num_anchors, num_classes = pred_scores.shape
         device = pred_scores.device
@@ -69,10 +76,34 @@ class TaskAlignedAssigner:
             nearest_idx = dists.argmin(dim=1)
             in_gts[empty_gt, nearest_idx] = True
 
-        # 2. Pairwise IoU (G, A) and alignment metric t = s^alpha * iou^beta
+        # 2. Pairwise IoU (G, A), optional 4-corner OKS (G, A), and alignment metric
         overlaps = pairwise_box_iou(gt_boxes, pred_boxes).clamp(min=0.0)  # (G, A)
         cls_scores = pred_scores[:, gt_labels].transpose(0, 1)  # (G, A)
-        align_metric = cls_scores.pow(self.alpha) * overlaps.pow(self.beta)
+
+        use_oks = (
+            self.gamma > 0.0
+            and pred_kpts is not None
+            and gt_kpts is not None
+            and gt_vis is not None
+        )
+        if use_oks:
+            assert pred_kpts is not None and gt_kpts is not None and gt_vis is not None
+            oks = pairwise_kpt_oks(
+                gt_kpts=gt_kpts,
+                gt_vis=gt_vis,
+                gt_boxes=gt_boxes,
+                pred_kpts=pred_kpts,
+                sigma=self.oks_sigma,
+            ).clamp(min=0.0)
+            align_metric = (
+                cls_scores.pow(self.alpha) * overlaps.pow(self.beta) * oks.pow(self.gamma)
+            )
+            geo_denom = max(self.eps, self.beta + self.gamma)
+            quality = overlaps.pow(self.beta / geo_denom) * oks.pow(self.gamma / geo_denom)
+        else:
+            align_metric = cls_scores.pow(self.alpha) * overlaps.pow(self.beta)
+            quality = overlaps
+
         align_metric = align_metric * in_gts.to(align_metric.dtype)
 
         # 3. Select top-k anchors per GT
@@ -82,7 +113,6 @@ class TaskAlignedAssigner:
         # Ensure each GT gets at least its single best in-box candidate even if IoU is initially 0
         no_pos_gt = ~topk_valid.any(dim=1)
         if no_pos_gt.any():
-            # Pick highest-alignment or first in-box anchor
             fallback_metric = in_gts[no_pos_gt].to(align_metric.dtype)
             fallback_idx = fallback_metric.argmax(dim=1)
             topk_idxs[no_pos_gt, 0] = fallback_idx
@@ -92,11 +122,11 @@ class TaskAlignedAssigner:
         mask_pos.scatter_(1, topk_idxs, topk_valid)
         mask_pos = mask_pos & in_gts
 
-        # 4. Resolve anchors assigned to multiple GTs by highest IoU
+        # 4. Resolve anchors assigned to multiple GTs by highest geometric quality (IoU / IoU-OKS)
         fg_counts = mask_pos.sum(dim=0)  # (A,)
         if (fg_counts > 1).any():
             multi_mask = fg_counts > 1
-            best_gt_for_multi = (overlaps * mask_pos.to(overlaps.dtype)).argmax(dim=0)
+            best_gt_for_multi = (quality * mask_pos.to(quality.dtype)).argmax(dim=0)
             resolved = torch.zeros_like(mask_pos)
             resolved[best_gt_for_multi, torch.arange(num_anchors, device=device)] = True
             mask_pos[:, multi_mask] = resolved[:, multi_mask]
@@ -104,11 +134,11 @@ class TaskAlignedAssigner:
         fg_mask = mask_pos.any(dim=0)  # (A,)
         assigned_gt_idx = mask_pos.to(torch.long).argmax(dim=0)  # (A,)
 
-        # 5. Soft IoU-normalized target scores
+        # 5. Soft quality-normalized target scores
         align_pos = align_metric * mask_pos.to(align_metric.dtype)
         max_align_per_gt = align_pos.amax(dim=1, keepdim=True).clamp(min=self.eps)
-        max_iou_per_gt = (overlaps * mask_pos.to(overlaps.dtype)).amax(dim=1, keepdim=True)
-        norm_align = (align_pos / max_align_per_gt) * max_iou_per_gt  # (G, A)
+        max_quality_per_gt = (quality * mask_pos.to(quality.dtype)).amax(dim=1, keepdim=True)
+        norm_align = (align_pos / max_align_per_gt) * max_quality_per_gt  # (G, A)
         pos_norm_scores = norm_align.amax(dim=0)  # (A,)
 
         target_scores = torch.zeros(

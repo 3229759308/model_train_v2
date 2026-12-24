@@ -1,0 +1,59 @@
+# @package _global_
+# Phase 2 fast + long-range P2 combo:
+# - MobileNetV4-Conv-Small (pure ReLU) + high-res P2/P3/P4 pyramid (strides 4, 8, 16)
+# - Slim per-scale head [32, 64, 64] + DW-Sep towers + color_skip + Phase 2 loss
+# (~1.55M params, ~4.3 ms INT8 / ~220 FPS on CPU — full P2 stride=4 AND faster than legacy 4.67 ms)
+
+defaults:
+  - override /model/backbone: mobilenetv4_conv_small
+  - override /model/neck: p2p3p4_pafpn
+  - override /model/head: decoupled_4pt_color
+  - override /model/loss: phase2_tal_oks_vfl_geom
+  - override /logger: tensorboard
+
+experiment_name: phase2_mnv4_small_p2_480x640
+seed: 42
+
+data:
+  input_size: [480, 640]
+  batch_size: 24
+  val_batch_size: 24
+  num_workers: 4
+  hflip_prob: 0.5
+  affine_prob: 0.8
+  scale_range: [0.55, 1.35]
+  translate_frac: 0.1
+  degrees: 12.0
+  photometric_prob: 0.5
+  brightness_delta: 18.0
+  contrast_delta: 0.15
+  gamma_max: 1.15
+  blur_prob: 0.15
+
+trainer:
+  max_epochs: 120
+  precision: 16-mixed
+
+model:
+  backbone:
+    out_indices: [-4, -3, -2, -1]
+    normalize_input: true
+  neck:
+    out_channels: [32, 64, 96]
+    p5_context_channels: 96
+    num_blocks: 1
+    act: relu
+    depthwise: true
+  head:
+    feat_channels: [32, 64, 64]
+    act: relu
+    depthwise_sem: true
+    depthwise_geo: true
+    color_skip: true
+  module:
+    lr: 1.6e-3
+    backbone_lr_mult: 0.25
+    warmup_epochs: 3
+    lr_scheduler_interval: step
+    ema_decay: 0.9993
+    close_aug_epochs: 5

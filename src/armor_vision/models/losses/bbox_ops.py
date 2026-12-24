@@ -80,3 +80,42 @@ def wing_loss(
         width * torch.log1p(diff / curvature),
         diff - c,
     )
+
+
+def pairwise_kpt_oks(
+    gt_kpts: Tensor,  # (G, K, 2)
+    gt_vis: Tensor,  # (G, K) bool
+    gt_boxes: Tensor,  # (G, 4) xyxy
+    pred_kpts: Tensor,  # (A, K, 2)
+    sigma: float = 0.08,
+    eps: float = 1e-7,
+) -> Tensor:
+    """Compute pairwise visibility-masked OKS in [0, 1] between GT (G, K, 2) and pred (A, K, 2)."""
+    num_gt = gt_kpts.shape[0]
+    num_anchors = pred_kpts.shape[0]
+    if num_gt == 0 or num_anchors == 0:
+        return gt_kpts.new_zeros((num_gt, num_anchors))
+
+    bw = (gt_boxes[:, 2] - gt_boxes[:, 0]).clamp(min=4.0)
+    bh = (gt_boxes[:, 3] - gt_boxes[:, 1]).clamp(min=4.0)
+    area = (bw * bh).view(num_gt, 1, 1)  # (G, 1, 1)
+
+    diff = pred_kpts[None, :, :, :] - gt_kpts[:, None, :, :]  # (G, A, K, 2)
+    dist2 = (diff * diff).sum(dim=-1)  # (G, A, K)
+    denom = (2.0 * area * (float(sigma) ** 2)).clamp(min=eps)
+    per_kpt = torch.exp(-dist2 / denom)  # (G, A, K)
+
+    vis = gt_vis.to(dtype=per_kpt.dtype)[:, None, :]  # (G, 1, K)
+    vis_sum = vis.sum(dim=-1)  # (G, 1)
+    oks = (per_kpt * vis).sum(dim=-1) / vis_sum.clamp(min=1.0)  # (G, A)
+    # If an instance has zero visible corners, return neutral 1.0 so box IoU still guides TAL
+    return torch.where(vis_sum > 0.0, oks, torch.ones_like(oks))
+
+
+def kpts_to_enclosing_boxes(kpts: Tensor) -> Tensor:
+    """Compute tight xyxy bounding boxes (..., 4) enclosing corner coordinates (..., K, 2)."""
+    x_min = kpts[..., 0].amin(dim=-1)
+    y_min = kpts[..., 1].amin(dim=-1)
+    x_max = kpts[..., 0].amax(dim=-1)
+    y_max = kpts[..., 1].amax(dim=-1)
+    return torch.stack([x_min, y_min, x_max, y_max], dim=-1)

@@ -1,5 +1,5 @@
 """Neck implementations."""
 
-from .pafpn import PAFPN
+from .pafpn import P2P3P4PAFPN, PAFPN, DWConvBNAct
 
-__all__ = ["PAFPN"]
+__all__ = ["DWConvBNAct", "P2P3P4PAFPN", "PAFPN"]

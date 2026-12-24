@@ -47,6 +47,7 @@ class ScaleHeadBranch(nn.Module):
         prior_prob: float = 0.01,
         depthwise_sem: bool = False,
         depthwise_geo: bool = False,
+        color_skip: bool = False,
     ):
         super().__init__()
         sem_block = DWConvBNAct if depthwise_sem else ConvBNAct
@@ -58,6 +59,10 @@ class ScaleHeadBranch(nn.Module):
         self.geo_tower = nn.Sequential(
             geo_block(in_channels, feat_channels, kernel_size=3, act=act),
             geo_block(feat_channels, feat_channels, kernel_size=3, act=act),
+        )
+        # Optional shallow 1x1 skip preserving local light-bar RGB color contrast for color_out
+        self.color_skip_proj: nn.Module | None = (
+            ConvBNAct(in_channels, feat_channels, kernel_size=1, act=act) if color_skip else None
         )
 
         # Explicitly named 1x1 output layers so NNCF PTQ can protect them cleanly
@@ -83,8 +88,9 @@ class ScaleHeadBranch(nn.Module):
     def forward(self, x: Tensor) -> tuple[Tensor, Tensor, Tensor, Tensor]:
         sem = self.sem_tower(x)
         geo = self.geo_tower(x)
+        color_feat = sem + self.color_skip_proj(x) if self.color_skip_proj is not None else sem
         cls_logits = self.cls_out(sem)
-        color_logits = self.color_out(sem)
+        color_logits = self.color_out(color_feat)
         box_ltrb = F.relu(self.box_out(geo))
         kpts_offset = self.kpt_out(geo)
         return cls_logits, color_logits, box_ltrb, kpts_offset
@@ -97,7 +103,7 @@ class Decoupled4PtColorHead(BaseHead):
         self,
         in_channels: Sequence[int],
         strides: Sequence[int] = (8, 16, 32),
-        feat_channels: int = 96,
+        feat_channels: int | Sequence[int] = 96,
         num_classes: int = NUM_CLASSES,
         num_colors: int = NUM_COLORS,
         num_corners: int = NUM_CORNERS,
@@ -105,12 +111,22 @@ class Decoupled4PtColorHead(BaseHead):
         prior_prob: float = 0.01,
         depthwise_sem: bool = False,
         depthwise_geo: bool = False,
+        color_skip: bool = False,
     ):
         super().__init__()
         if len(in_channels) != len(strides):
             raise ValueError(
                 f"in_channels ({len(in_channels)}) and strides ({len(strides)}) must match"
             )
+        if isinstance(feat_channels, int):
+            branch_channels = tuple(int(feat_channels) for _ in in_channels)
+        else:
+            branch_channels = tuple(int(c) for c in feat_channels)
+            if len(branch_channels) != len(in_channels):
+                raise ValueError(
+                    f"feat_channels ({len(branch_channels)}) must match in_channels ({len(in_channels)})"
+                )
+
         self.num_classes = int(num_classes)
         self.num_colors = int(num_colors)
         self.num_corners = int(num_corners)
@@ -123,8 +139,8 @@ class Decoupled4PtColorHead(BaseHead):
         self.branches = nn.ModuleList(
             [
                 ScaleHeadBranch(
-                    in_channels=int(c),
-                    feat_channels=int(feat_channels),
+                    in_channels=int(cin),
+                    feat_channels=int(fch),
                     num_classes=self.num_classes,
                     num_colors=self.num_colors,
                     num_corners=self.num_corners,
@@ -132,8 +148,9 @@ class Decoupled4PtColorHead(BaseHead):
                     prior_prob=prior_prob,
                     depthwise_sem=bool(depthwise_sem),
                     depthwise_geo=bool(depthwise_geo),
+                    color_skip=bool(color_skip),
                 )
-                for c in in_channels
+                for cin, fch in zip(in_channels, branch_channels, strict=True)
             ]
         )
 

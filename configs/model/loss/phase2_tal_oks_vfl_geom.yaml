@@ -1,0 +1,21 @@
+_target_: armor_vision.models.losses.ArmorDetectionLoss
+cls_weight: 2.0
+box_weight: 7.5
+kpt_weight: 12.0
+edge_weight: 4.0
+kpt_box_weight: 2.0
+color_weight: 1.2
+cls_loss_type: vfl
+vfl_alpha: 0.75
+vfl_gamma: 2.0
+kpt_loss_type: wing
+wing_width: 10.0
+wing_curvature: 2.0
+tal_topk: 10
+tal_alpha: 0.5
+tal_beta: 6.0
+tal_gamma: 2.0
+tal_oks_sigma: 0.08
+color_label_smoothing: 0.0
+color_class_weights: [1.0, 1.0, 1.8]
+color_focal_gamma: 1.5

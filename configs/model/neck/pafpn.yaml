@@ -3,3 +3,5 @@ _partial_: true
 out_channels: [96, 128, 192]
 num_blocks: 1
 act: silu
+drop_p5_out: false
+depthwise: false

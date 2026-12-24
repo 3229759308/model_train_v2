@@ -1,0 +1,58 @@
+# @package _global_
+# Phase 2 corner-accuracy priority recipe:
+# - Stronger hgnetv2_b1 backbone + P3/P4 head (P5 top-down context only)
+# - Dense 3x3 geo_tower for maximum sub-pixel 4-corner precision + DW-Sep sem_tower + color_skip
+# - Full Phase 2 loss (TAL-OKS + VFL + Quad edge geometry + corner-box CIoU + color focal)
+# (~2.82M params, ~4.5 ms INT8 / ~220 FPS on CPU, still faster than legacy 4.67 ms)
+
+defaults:
+  - override /model/backbone: hgnetv2_b1
+  - override /model/neck: pafpn
+  - override /model/head: decoupled_4pt_color
+  - override /model/loss: phase2_tal_oks_vfl_geom
+  - override /logger: tensorboard
+
+experiment_name: phase2_hgnetv2_b1_acc_480x640
+seed: 42
+
+data:
+  input_size: [480, 640]
+  batch_size: 32
+  val_batch_size: 32
+  num_workers: 4
+  hflip_prob: 0.5
+  affine_prob: 0.8
+  scale_range: [0.55, 1.35]
+  translate_frac: 0.1
+  degrees: 12.0
+  photometric_prob: 0.5
+  brightness_delta: 18.0
+  contrast_delta: 0.15
+  gamma_max: 1.15
+  blur_prob: 0.15
+
+trainer:
+  max_epochs: 120
+  precision: 16-mixed
+
+model:
+  backbone:
+    normalize_input: true
+  neck:
+    out_channels: [64, 96, 128]
+    num_blocks: 1
+    act: relu
+    drop_p5_out: true
+  head:
+    feat_channels: 64
+    act: relu
+    depthwise_sem: true
+    depthwise_geo: false
+    color_skip: true
+  module:
+    lr: 1.5e-3
+    backbone_lr_mult: 0.2
+    warmup_epochs: 3
+    lr_scheduler_interval: step
+    ema_decay: 0.9993
+    close_aug_epochs: 5

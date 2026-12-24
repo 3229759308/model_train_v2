@@ -35,9 +35,11 @@ class ArmorDetector(nn.Module):
         if isinstance(head, BaseHead):
             self.head: BaseHead = head
         else:
+            # Support necks that prune the coarsest scale (e.g. P2/P3/P4 or P3/P4 with P5 context)
+            head_strides = self.backbone.out_strides[: len(self.neck.out_channels)]
             self.head = head(
                 in_channels=self.neck.out_channels,
-                strides=self.backbone.out_strides,
+                strides=head_strides,
             )
 
     @property
@@ -57,4 +59,5 @@ class ArmorDetector(nn.Module):
             "neck": type(self.neck).__name__,
             "neck_out_channels": self.neck.out_channels,
             "head": type(self.head).__name__,
+            "head_strides": self.head.strides,
         }
