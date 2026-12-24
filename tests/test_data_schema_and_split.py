@@ -160,12 +160,17 @@ def test_explicit_splits_json_and_validation(tmp_path: Path):
 
 
 def test_real_dataset_split_matches_legacy_baseline():
-    candidates = [
-        Path(os.environ.get("ARMOR_MANIFEST_PATH", "")),
-        Path("/data/datasets/v1_raw_6712/manifest.json"),
-        Path("/data/needed label_shenzhen_labels"),
-    ]
-    dataset_path = next((p for p in candidates if str(p) and p.exists()), None)
+    env_manifest = os.environ.get("ARMOR_MANIFEST_PATH", "").strip()
+    candidates: list[Path] = []
+    if env_manifest:
+        candidates.append(Path(env_manifest))
+    candidates.extend(
+        [
+            Path("/data/datasets/v1_raw_6712/manifest.json"),
+            Path("/data/needed label_shenzhen_labels"),
+        ]
+    )
+    dataset_path = next((p for p in candidates if p.exists()), None)
     if dataset_path is None:
         pytest.skip("Real dataset not mounted under /data")
 
