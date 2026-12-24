@@ -36,6 +36,7 @@ from armor_vision.models import (
 )
 from armor_vision.models.heads.decoupled_head import ScaleHeadBranch
 from armor_vision.models.necks.pafpn import DWConvBNAct
+from tests.parity_utils import assert_detections_allclose
 
 _CONFIG_DIR = str(Path(__file__).resolve().parents[1] / "configs")
 
@@ -151,7 +152,7 @@ def test_dw_head_rectangular_4_3_forward_and_openvino_parity(
         {"PERFORMANCE_HINT": "LATENCY", "INFERENCE_PRECISION_HINT": "f32"},
     )
     ov_out = compiled.create_infer_request().infer([sample])[compiled.output(0)]
-    np.testing.assert_allclose(ov_out, pt_out, atol=2e-3, rtol=2e-3)
+    assert_detections_allclose(ov_out, pt_out, atol=2e-3, rtol=2e-3)
 
 
 def test_safe_photometric_preserves_channel_ordering_and_close_augment_disables_warps():

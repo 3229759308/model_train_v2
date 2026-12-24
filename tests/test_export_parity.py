@@ -9,6 +9,7 @@ import numpy as np
 import onnx
 import onnxruntime as ort
 import openvino as ov
+import pytest
 import torch
 
 from armor_vision.data.schema import OUTPUT_FIELDS, SampleRecord
@@ -20,6 +21,7 @@ from armor_vision.deploy.export_ov import (
 from armor_vision.deploy.quantize import run_nncf_ptq
 from armor_vision.models import PAFPN, ArmorDetector, Decoupled4PtColorHead, TimmBackbone
 from armor_vision.models.heads.decoupled_head import ScaleHeadBranch
+from tests.parity_utils import assert_detections_allclose
 
 
 def _build_tiny_detector(sample: np.ndarray) -> ArmorDetector:
@@ -114,8 +116,8 @@ def test_onnx_and_openvino_export_parity_and_clean_ops(tmp_path: Path):
     assert ort_out.shape == (1, max_det, 11)
     assert ov_out.shape == (1, max_det, 11)
 
-    np.testing.assert_allclose(ort_out, pt_out, atol=1e-3, rtol=1e-3)
-    np.testing.assert_allclose(ov_out, pt_out, atol=2e-3, rtol=2e-3)
+    assert_detections_allclose(ort_out, pt_out, atol=1e-3, rtol=1e-3)
+    assert_detections_allclose(ov_out, pt_out, atol=2e-3, rtol=2e-3)
 
     # 4. Smoke-test NNCF PTQ INT8 quantization on synthetic calibration frames
     calib_records = []
@@ -153,3 +155,33 @@ def test_onnx_and_openvino_export_parity_and_clean_ops(tmp_path: Path):
     int8_out = int8_compiled.create_infer_request().infer([sample])[int8_compiled.output(0)]
     assert int8_out.shape == (1, max_det, 11)
     assert np.isfinite(int8_out).all()
+
+
+def test_assert_detections_allclose_permits_near_tie_and_rejects_mismatch():
+    base = np.array(
+        [
+            [
+                [10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 1.0, 0.0, 0.41702],
+                [50.0, 60.0, 61.0, 65.0, 41.0, 57.0, 63.0, 59.0, 1.0, 0.0, 0.41701],
+                [90.0, 91.0, 92.0, 93.0, 94.0, 95.0, 96.0, 97.0, 0.0, 2.0, 0.30000],
+            ]
+        ],
+        dtype=np.float32,
+    )
+    # Swapping two near-tied rows with tiny FP32 drift must pass
+    swapped = base[:, [1, 0, 2], :].copy()
+    swapped[0, 0, :8] += 1e-4
+    swapped[0, 0, 10] = 0.417018
+    swapped[0, 1, 10] = 0.417015
+    assert_detections_allclose(swapped, base, atol=1e-3, rtol=1e-3)
+
+    # Real coordinate error exceeding atol + rtol * |x| must still fail
+    bad_coord = swapped.copy()
+    bad_coord[0, 0, 0] += 0.2
+    with pytest.raises(AssertionError):
+        assert_detections_allclose(bad_coord, base, atol=1e-3, rtol=1e-3)
+
+    # Swapping rows with non-tied scores must still fail
+    bad_rank = base[:, [0, 2, 1], :].copy()
+    with pytest.raises(AssertionError):
+        assert_detections_allclose(bad_rank, base, atol=1e-3, rtol=1e-3)

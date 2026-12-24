@@ -28,6 +28,7 @@ from armor_vision.models.heads.decoupled_head import ScaleHeadBranch
 from armor_vision.models.interfaces import HeadOutputs
 from armor_vision.models.losses.assigner import TaskAlignedAssigner
 from armor_vision.models.losses.bbox_ops import pairwise_kpt_oks
+from tests.parity_utils import assert_detections_allclose
 
 _CONFIG_DIR = str(Path(__file__).resolve().parents[1] / "configs")
 
@@ -252,7 +253,7 @@ def test_p3p4_and_p2p3p4_necks_color_skip_and_openvino_parity(tmp_path: Path, us
         {"PERFORMANCE_HINT": "LATENCY", "INFERENCE_PRECISION_HINT": "f32"},
     )
     ov_out = compiled.create_infer_request().infer([sample])[compiled.output(0)]
-    np.testing.assert_allclose(ov_out, pt_out, atol=2e-3, rtol=2e-3)
+    assert_detections_allclose(ov_out, pt_out, atol=2e-3, rtol=2e-3)
 
 
 @pytest.mark.parametrize(
