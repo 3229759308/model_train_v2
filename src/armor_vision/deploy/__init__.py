@@ -6,6 +6,7 @@ from .export_ov import (
     ExportArtifacts,
     export_detector,
     load_detector_from_checkpoint,
+    read_checkpoint_input_size,
 )
 from .quantize import build_head_ignored_scope, prepare_pytorch_qat, run_nncf_ptq
 
@@ -17,5 +18,6 @@ __all__ = [
     "export_detector",
     "load_detector_from_checkpoint",
     "prepare_pytorch_qat",
+    "read_checkpoint_input_size",
     "run_nncf_ptq",
 ]

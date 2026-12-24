@@ -33,6 +33,11 @@ class ArmorPoseColorDataModule(L.LightningDataModule):
         translate_frac: float = 0.1,
         degrees: float = 0.0,
         min_box_size: float = 4.0,
+        photometric_prob: float = 0.0,
+        brightness_delta: float = 18.0,
+        contrast_delta: float = 0.15,
+        gamma_max: float = 1.15,
+        blur_prob: float = 0.0,
         train_limit: int | None = None,
         val_limit: int | None = None,
     ):
@@ -58,12 +63,22 @@ class ArmorPoseColorDataModule(L.LightningDataModule):
             translate_frac=float(translate_frac),
             degrees=float(degrees),
             min_box_size=float(min_box_size),
+            photometric_prob=float(photometric_prob),
+            brightness_delta=float(brightness_delta),
+            contrast_delta=float(contrast_delta),
+            gamma_max=float(gamma_max),
+            blur_prob=float(blur_prob),
         )
+        self._train_transform = TrainAugmentPipeline(self.augment_cfg)
 
         self.catalog: DatasetCatalog | None = None
         self.split: RecordingSplit | None = None
         self.train_dataset: ArmorPoseColorDataset | None = None
         self.val_dataset: ArmorPoseColorDataset | None = None
+
+    def set_close_augment(self, enabled: bool) -> None:
+        """Toggle Stage-2 close-augment mode on the training transform (safe across workers)."""
+        self._train_transform.set_close_augment(enabled)
 
     def setup(self, stage: str | None = None) -> None:
         if self.catalog is None:
@@ -83,7 +98,7 @@ class ArmorPoseColorDataModule(L.LightningDataModule):
             )
             self.train_dataset = ArmorPoseColorDataset(
                 records=train_records,
-                transform=TrainAugmentPipeline(self.augment_cfg),
+                transform=self._train_transform,
             )
 
         if stage in (None, "fit", "validate", "test") and self.val_dataset is None:

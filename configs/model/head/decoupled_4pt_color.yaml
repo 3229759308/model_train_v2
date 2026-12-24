@@ -6,3 +6,5 @@ num_colors: 3
 num_corners: 4
 act: silu
 prior_prob: 0.01
+depthwise_sem: false
+depthwise_geo: false

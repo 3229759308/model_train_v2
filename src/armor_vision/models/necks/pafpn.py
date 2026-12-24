@@ -52,6 +52,32 @@ class ConvBNAct(nn.Module):
         return self.act(self.bn(self.conv(x)))
 
 
+class DWConvBNAct(nn.Module):
+    """Depthwise-separable Conv3x3 + Pointwise Conv1x1 block (OpenVINO INT8 friendly)."""
+
+    def __init__(
+        self,
+        in_channels: int,
+        out_channels: int,
+        kernel_size: int = 3,
+        stride: int = 1,
+        act: str = "silu",
+    ):
+        super().__init__()
+        self.dw = ConvBNAct(
+            in_channels,
+            in_channels,
+            kernel_size=kernel_size,
+            stride=stride,
+            groups=in_channels,
+            act=act,
+        )
+        self.pw = ConvBNAct(in_channels, out_channels, kernel_size=1, stride=1, act=act)
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.pw(self.dw(x))
+
+
 class LightCSPBlock(nn.Module):
     """Compact Cross-Stage Partial residual block for fast CPU inference."""
 

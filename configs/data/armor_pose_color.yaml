@@ -22,6 +22,11 @@ scale_range: [0.75, 1.25]
 translate_frac: 0.1
 degrees: 0.0
 min_box_size: 4.0
+photometric_prob: 0.0
+brightness_delta: 18.0
+contrast_delta: 0.15
+gamma_max: 1.15
+blur_prob: 0.0
 
 train_limit: null
 val_limit: null

@@ -212,6 +212,53 @@ def apply_random_affine(
     )
 
 
+def apply_safe_photometric(
+    image: np.ndarray,
+    brightness_delta: float = 18.0,
+    contrast_delta: float = 0.15,
+    gamma_max: float = 1.15,
+    rng: np.random.Generator | None = None,
+) -> np.ndarray:
+    """Apply hue-preserving uniform brightness/contrast/gamma jitter via a fast uint8 LUT.
+
+    Applies the exact same monotonic transfer curve across B, G, and R channels so red/blue/dark
+    armor chromaticity is preserved while improving field exposure robustness.
+    """
+    gen = rng if rng is not None else np.random.default_rng()
+    alpha = float(gen.uniform(1.0 - contrast_delta, 1.0 + contrast_delta))
+    beta = float(gen.uniform(-brightness_delta, brightness_delta))
+    gmax = max(1.0, float(gamma_max))
+    gamma = float(gen.uniform(1.0 / gmax, gmax))
+
+    lut_x = np.arange(256, dtype=np.float32)
+    lut_y = np.clip(((lut_x / 255.0) ** gamma) * 255.0 * alpha + beta, 0.0, 255.0).astype(np.uint8)
+    return cv2.LUT(image, lut_y)
+
+
+def apply_mild_blur(
+    image: np.ndarray,
+    rng: np.random.Generator | None = None,
+) -> np.ndarray:
+    """Apply mild Gaussian defocus or short linear motion blur simulating gimbal motion."""
+    gen = rng if rng is not None else np.random.default_rng()
+    ksize = 3 if gen.random() < 0.7 else 5
+    if gen.random() < 0.5:
+        return cv2.GaussianBlur(image, (ksize, ksize), 0)
+
+    kernel = np.zeros((ksize, ksize), dtype=np.float32)
+    kernel[ksize // 2, :] = 1.0 / float(ksize)
+    angle = float(gen.uniform(0.0, 180.0))
+    center = (ksize * 0.5 - 0.5, ksize * 0.5 - 0.5)
+    rot = cv2.getRotationMatrix2D(center, angle, 1.0)
+    kernel = cv2.warpAffine(kernel, rot, (ksize, ksize))
+    ksum = float(kernel.sum())
+    if ksum > 1e-6:
+        kernel /= ksum
+    else:
+        kernel[ksize // 2, ksize // 2] = 1.0
+    return cv2.filter2D(image, -1, kernel)
+
+
 @dataclass(frozen=True, slots=True)
 class TrainAugmentConfig:
     """Domain-safe training augmentation settings.
@@ -226,13 +273,28 @@ class TrainAugmentConfig:
     translate_frac: float = 0.1
     degrees: float = 0.0
     min_box_size: float = 4.0
+    photometric_prob: float = 0.0
+    brightness_delta: float = 18.0
+    contrast_delta: float = 0.15
+    gamma_max: float = 1.15
+    blur_prob: float = 0.0
 
 
 class TrainAugmentPipeline:
-    """Callable transform applying letterbox + horizontal flip + affine augmentation."""
+    """Callable transform applying letterbox + domain-safe geometric/photometric augmentations."""
 
     def __init__(self, config: TrainAugmentConfig):
         self.cfg = config
+        # Shared-memory flag propagates Stage-2 close-augment across persistent DataLoader workers
+        self._close_augment = torch.zeros((), dtype=torch.bool).share_memory_()
+
+    def set_close_augment(self, enabled: bool) -> None:
+        """Toggle Stage-2 fine-tuning mode (disables affine/blur/photometric, keeps hflip)."""
+        self._close_augment.fill_(bool(enabled))
+
+    @property
+    def close_augment_enabled(self) -> bool:
+        return bool(self._close_augment.item())
 
     def __call__(
         self,
@@ -258,20 +320,33 @@ class TrainAugmentPipeline:
         if self.cfg.hflip_prob > 0.0 and gen.random() < self.cfg.hflip_prob:
             canvas, boxes, kpts, vis = apply_horizontal_flip(canvas, boxes, kpts, vis)
 
-        if self.cfg.affine_prob > 0.0 and gen.random() < self.cfg.affine_prob:
-            canvas, boxes, kpts, vis, cls_ids, col_ids = apply_random_affine(
-                canvas,
-                boxes,
-                kpts,
-                vis,
-                cls_ids,
-                col_ids,
-                scale_range=self.cfg.scale_range,
-                translate_frac=self.cfg.translate_frac,
-                degrees=self.cfg.degrees,
-                min_box_size=self.cfg.min_box_size,
-                rng=gen,
-            )
+        if not self.close_augment_enabled:
+            if self.cfg.affine_prob > 0.0 and gen.random() < self.cfg.affine_prob:
+                canvas, boxes, kpts, vis, cls_ids, col_ids = apply_random_affine(
+                    canvas,
+                    boxes,
+                    kpts,
+                    vis,
+                    cls_ids,
+                    col_ids,
+                    scale_range=self.cfg.scale_range,
+                    translate_frac=self.cfg.translate_frac,
+                    degrees=self.cfg.degrees,
+                    min_box_size=self.cfg.min_box_size,
+                    rng=gen,
+                )
+
+            if self.cfg.photometric_prob > 0.0 and gen.random() < self.cfg.photometric_prob:
+                canvas = apply_safe_photometric(
+                    canvas,
+                    brightness_delta=self.cfg.brightness_delta,
+                    contrast_delta=self.cfg.contrast_delta,
+                    gamma_max=self.cfg.gamma_max,
+                    rng=gen,
+                )
+
+            if self.cfg.blur_prob > 0.0 and gen.random() < self.cfg.blur_prob:
+                canvas = apply_mild_blur(canvas, rng=gen)
 
         tensor = bgr_to_chw_float_tensor(canvas)
         return tensor, boxes, kpts, vis, cls_ids, col_ids, meta

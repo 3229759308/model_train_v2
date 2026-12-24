@@ -11,7 +11,7 @@ from torch import Tensor, nn
 
 from ...data.schema import NUM_CLASSES, NUM_COLORS, NUM_CORNERS
 from ..interfaces import BaseHead, HeadOutputs
-from ..necks.pafpn import ConvBNAct
+from ..necks.pafpn import ConvBNAct, DWConvBNAct
 
 
 def make_anchor_grid(
@@ -45,15 +45,19 @@ class ScaleHeadBranch(nn.Module):
         num_corners: int,
         act: str = "silu",
         prior_prob: float = 0.01,
+        depthwise_sem: bool = False,
+        depthwise_geo: bool = False,
     ):
         super().__init__()
+        sem_block = DWConvBNAct if depthwise_sem else ConvBNAct
+        geo_block = DWConvBNAct if depthwise_geo else ConvBNAct
         self.sem_tower = nn.Sequential(
-            ConvBNAct(in_channels, feat_channels, kernel_size=3, act=act),
-            ConvBNAct(feat_channels, feat_channels, kernel_size=3, act=act),
+            sem_block(in_channels, feat_channels, kernel_size=3, act=act),
+            sem_block(feat_channels, feat_channels, kernel_size=3, act=act),
         )
         self.geo_tower = nn.Sequential(
-            ConvBNAct(in_channels, feat_channels, kernel_size=3, act=act),
-            ConvBNAct(feat_channels, feat_channels, kernel_size=3, act=act),
+            geo_block(in_channels, feat_channels, kernel_size=3, act=act),
+            geo_block(feat_channels, feat_channels, kernel_size=3, act=act),
         )
 
         # Explicitly named 1x1 output layers so NNCF PTQ can protect them cleanly
@@ -99,6 +103,8 @@ class Decoupled4PtColorHead(BaseHead):
         num_corners: int = NUM_CORNERS,
         act: str = "silu",
         prior_prob: float = 0.01,
+        depthwise_sem: bool = False,
+        depthwise_geo: bool = False,
     ):
         super().__init__()
         if len(in_channels) != len(strides):
@@ -109,6 +115,10 @@ class Decoupled4PtColorHead(BaseHead):
         self.num_colors = int(num_colors)
         self.num_corners = int(num_corners)
         self.strides = tuple(int(s) for s in strides)
+        self._anchor_cache: dict[
+            tuple[tuple[tuple[int, int], ...], torch.device, torch.dtype],
+            tuple[Tensor, Tensor],
+        ] = {}
 
         self.branches = nn.ModuleList(
             [
@@ -120,6 +130,8 @@ class Decoupled4PtColorHead(BaseHead):
                     num_corners=self.num_corners,
                     act=act,
                     prior_prob=prior_prob,
+                    depthwise_sem=bool(depthwise_sem),
+                    depthwise_geo=bool(depthwise_geo),
                 )
                 for c in in_channels
             ]
@@ -151,9 +163,19 @@ class Decoupled4PtColorHead(BaseHead):
         box_ltrb = torch.cat(box_list, dim=1)
         kpts_offset = torch.cat(kpt_list, dim=1)
 
-        anchor_points, stride_tensor = make_anchor_grid(
-            shapes, self.strides, device=cls_logits.device, dtype=cls_logits.dtype
-        )
+        if torch.onnx.is_in_onnx_export():
+            anchor_points, stride_tensor = make_anchor_grid(
+                shapes, self.strides, device=cls_logits.device, dtype=cls_logits.dtype
+            )
+        else:
+            cache_key = (tuple(shapes), cls_logits.device, cls_logits.dtype)
+            cached = self._anchor_cache.get(cache_key)
+            if cached is None:
+                cached = make_anchor_grid(
+                    shapes, self.strides, device=cls_logits.device, dtype=cls_logits.dtype
+                )
+                self._anchor_cache[cache_key] = cached
+            anchor_points, stride_tensor = cached
 
         # Decode ltrb & 4 corners into model input pixel coordinates
         # anchor_points: (1, A, 2), stride_tensor: (1, A, 1)

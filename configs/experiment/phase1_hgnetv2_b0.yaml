@@ -1,0 +1,54 @@
+# @package _global_
+# Phase 1 balanced recipe: 4:3 native 480x640 input, pure-ReLU slim PAFPN + DW-Sep head,
+# built-in ImageNet normalization, rotation/photometric/blur augs, step warmup, differential LR,
+# and 15-epoch Stage-2 close-augment fine-tuning (~3.36 ms INT8 / ~298 FPS on CPU).
+
+defaults:
+  - override /model/backbone: hgnetv2_b0
+  - override /model/neck: pafpn
+  - override /model/head: decoupled_4pt_color
+  - override /model/loss: tal_ciou_wing_color
+  - override /logger: tensorboard
+
+experiment_name: phase1_hgnetv2_b0_480x640
+seed: 42
+
+data:
+  input_size: [480, 640]
+  batch_size: 32
+  val_batch_size: 32
+  num_workers: 4
+  hflip_prob: 0.5
+  affine_prob: 0.8
+  scale_range: [0.55, 1.35]
+  translate_frac: 0.1
+  degrees: 12.0
+  photometric_prob: 0.5
+  brightness_delta: 18.0
+  contrast_delta: 0.15
+  gamma_max: 1.15
+  blur_prob: 0.15
+
+trainer:
+  max_epochs: 120
+  precision: 16-mixed
+
+model:
+  backbone:
+    normalize_input: true
+  neck:
+    out_channels: [64, 96, 128]
+    num_blocks: 1
+    act: relu
+  head:
+    feat_channels: 64
+    act: relu
+    depthwise_sem: true
+    depthwise_geo: true
+  module:
+    lr: 1.5e-3
+    backbone_lr_mult: 0.2
+    warmup_epochs: 3
+    lr_scheduler_interval: step
+    ema_decay: 0.9993
+    close_aug_epochs: 15

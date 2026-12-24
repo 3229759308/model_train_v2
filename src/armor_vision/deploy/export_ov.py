@@ -59,6 +59,19 @@ class ExportableArmorDetector(nn.Module):
         )
 
 
+def read_checkpoint_input_size(
+    checkpoint_path: str | Path,
+    default: tuple[int, int] = (640, 640),
+) -> tuple[int, int]:
+    """Read persisted training input_size (H, W) from a Lightning checkpoint if present."""
+    ckpt_file = Path(checkpoint_path).expanduser().resolve(strict=True)
+    ckpt = torch.load(ckpt_file, map_location="cpu", weights_only=False)
+    raw_size = ckpt.get("input_size")
+    if isinstance(raw_size, list | tuple) and len(raw_size) == 2:
+        return (int(raw_size[0]), int(raw_size[1]))
+    return (int(default[0]), int(default[1]))
+
+
 def load_detector_from_checkpoint(
     checkpoint_path: str | Path,
     model_cfg: Any | None = None,

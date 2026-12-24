@@ -12,7 +12,11 @@ from omegaconf import DictConfig
 
 from .data.schema import load_manifest
 from .data.split import split_by_recording
-from .deploy.export_ov import export_detector, load_detector_from_checkpoint
+from .deploy.export_ov import (
+    export_detector,
+    load_detector_from_checkpoint,
+    read_checkpoint_input_size,
+)
 from .deploy.quantize import run_nncf_ptq
 from .eval.benchmark_ov import benchmark_openvino_model
 
@@ -32,7 +36,11 @@ def main(cfg: DictConfig) -> None:
 
     ckpt_path = Path(cfg.checkpoint).expanduser().resolve(strict=True)
     stem = str(cfg.get("stem") or ckpt_path.stem)
-    input_size = (int(cfg.input_size[0]), int(cfg.input_size[1]))
+    if cfg.get("input_size") is not None:
+        input_size = (int(cfg.input_size[0]), int(cfg.input_size[1]))
+    else:
+        input_size = read_checkpoint_input_size(ckpt_path, default=(640, 640))
+    log.info("Export input_size (H, W): %s", input_size)
 
     detector = load_detector_from_checkpoint(
         ckpt_path,

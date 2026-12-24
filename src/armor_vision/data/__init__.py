@@ -26,6 +26,8 @@ from .transforms import (
     TrainAugmentConfig,
     TrainAugmentPipeline,
     ValTransformPipeline,
+    apply_mild_blur,
+    apply_safe_photometric,
     letterbox_image,
     preprocess_bgr_to_tensor,
 )
@@ -50,6 +52,8 @@ __all__ = [
     "TrainAugmentConfig",
     "TrainAugmentPipeline",
     "ValTransformPipeline",
+    "apply_mild_blur",
+    "apply_safe_photometric",
     "collate_armor_batch",
     "letterbox_image",
     "load_explicit_split",

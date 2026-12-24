@@ -1,0 +1,7 @@
+_target_: armor_vision.models.backbones.TimmBackbone
+model_name: hgnetv2_b1
+pretrained: true
+out_indices: [-3, -2, -1]
+drop_path_rate: 0.0
+freeze_stages: 0
+normalize_input: true

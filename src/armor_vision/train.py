@@ -41,10 +41,11 @@ def train(cfg: DictConfig) -> dict[str, Any]:
         detector=detector,
         criterion=criterion,
     )
-    # Persist full model architecture config inside checkpoints for standalone export
+    # Persist full model architecture & input_size inside checkpoints for standalone export
     model_cfg_container = OmegaConf.to_container(cfg.model, resolve=True)
     assert isinstance(model_cfg_container, dict)
     lit_module.model_config = {str(k): v for k, v in model_cfg_container.items()}
+    lit_module.input_size = (int(cfg.data.input_size[0]), int(cfg.data.input_size[1]))
 
     log.info("Detector architecture: %s", detector.extra_summary())
 
@@ -58,7 +59,7 @@ def train(cfg: DictConfig) -> dict[str, Any]:
             save_top_k=int(cfg.checkpoint.save_top_k),
             save_last=True,
         ),
-        LearningRateMonitor(logging_interval="epoch"),
+        LearningRateMonitor(logging_interval=lit_module.lr_scheduler_interval),
     ]
     if cfg.get("use_rich_progress", True):
         callbacks.append(RichProgressBar())

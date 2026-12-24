@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import math
 from collections.abc import Sequence
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, Literal, TypeVar
 
 import lightning as L
 import torch
@@ -51,9 +51,12 @@ class ArmorLitModule(L.LightningModule):
         detector: ArmorDetector,
         criterion: BaseLoss,
         lr: float = 1e-3,
+        backbone_lr_mult: float = 1.0,
         weight_decay: float = 1e-2,
         warmup_epochs: int = 3,
         min_lr_ratio: float = 0.01,
+        lr_scheduler_interval: str = "step",
+        close_aug_epochs: int = 0,
         use_ema: bool = True,
         ema_decay: float = 0.9998,
         val_conf_thresholds: Sequence[float] = (0.25, 0.50, 0.70),
@@ -67,9 +70,20 @@ class ArmorLitModule(L.LightningModule):
         self.detector = detector
         self.criterion = criterion
         self.lr = float(lr)
+        self.backbone_lr_mult = float(backbone_lr_mult)
         self.weight_decay = float(weight_decay)
         self.warmup_epochs = int(warmup_epochs)
         self.min_lr_ratio = float(min_lr_ratio)
+        interval_key = lr_scheduler_interval.lower()
+        if interval_key == "step":
+            self.lr_scheduler_interval: Literal["step", "epoch"] = "step"
+        elif interval_key == "epoch":
+            self.lr_scheduler_interval = "epoch"
+        else:
+            raise ValueError(
+                f"lr_scheduler_interval must be 'step' or 'epoch', got '{lr_scheduler_interval}'"
+            )
+        self.close_aug_epochs = max(0, int(close_aug_epochs))
         self.use_ema = bool(use_ema)
         self.ema_decay = float(ema_decay)
         self.val_conf_thresholds = tuple(float(t) for t in val_conf_thresholds)
@@ -80,6 +94,7 @@ class ArmorLitModule(L.LightningModule):
 
         self.ema: ModelEMA[ArmorDetector] | None = None
         self.model_config: dict[str, Any] | None = None
+        self.input_size: tuple[int, int] | None = None
         self._val_metrics = ArmorMetricsAccumulator(
             conf_thresholds=self.val_conf_thresholds,
             iou_thres=0.5,
@@ -92,6 +107,18 @@ class ArmorLitModule(L.LightningModule):
     def on_fit_start(self) -> None:
         if self.ema is not None:
             self.ema.ema.to(self.device)
+
+    def on_train_epoch_start(self) -> None:
+        if self.close_aug_epochs > 0 and self.trainer is not None:
+            max_epochs = int(self.trainer.max_epochs or 0)
+            should_close = (
+                max_epochs > 0 and self.current_epoch >= max_epochs - self.close_aug_epochs
+            )
+            dm = getattr(self.trainer, "datamodule", None)
+            setter = getattr(dm, "set_close_augment", None)
+            if callable(setter):
+                setter(should_close)
+                self.log("train/close_augment", float(should_close), on_step=False, on_epoch=True)
 
     @property
     def eval_detector(self) -> ArmorDetector:
@@ -216,6 +243,8 @@ class ArmorLitModule(L.LightningModule):
             checkpoint["ema_updates"] = self.ema.updates
         if self.model_config is not None:
             checkpoint["model_config"] = self.model_config
+        if self.input_size is not None:
+            checkpoint["input_size"] = list(self.input_size)
 
     def on_load_checkpoint(self, checkpoint: dict[str, Any]) -> None:
         if "ema_state_dict" in checkpoint and self.use_ema:
@@ -223,38 +252,70 @@ class ArmorLitModule(L.LightningModule):
                 self.ema = ModelEMA(self.detector, decay=self.ema_decay)
             self.ema.ema.load_state_dict(checkpoint["ema_state_dict"])
             self.ema.updates = int(checkpoint.get("ema_updates", 0))
+        if "input_size" in checkpoint and self.input_size is None:
+            raw_size = checkpoint["input_size"]
+            self.input_size = (int(raw_size[0]), int(raw_size[1]))
 
     def configure_optimizers(self) -> OptimizerLRSchedulerConfig:
-        decay_params: list[nn.Parameter] = []
-        no_decay_params: list[nn.Parameter] = []
+        bb_decay: list[nn.Parameter] = []
+        bb_no_decay: list[nn.Parameter] = []
+        other_decay: list[nn.Parameter] = []
+        other_no_decay: list[nn.Parameter] = []
+
         for name, param in self.detector.named_parameters():
             if not param.requires_grad:
                 continue
-            if param.ndim <= 1 or name.endswith(".bias") or "bn" in name or "norm" in name:
-                no_decay_params.append(param)
+            is_no_decay = (
+                param.ndim <= 1 or name.endswith(".bias") or "bn" in name or "norm" in name
+            )
+            is_backbone = name.startswith("backbone.")
+            if is_backbone:
+                (bb_no_decay if is_no_decay else bb_decay).append(param)
             else:
-                decay_params.append(param)
+                (other_no_decay if is_no_decay else other_decay).append(param)
 
-        optimizer = torch.optim.AdamW(
-            [
-                {"params": decay_params, "weight_decay": self.weight_decay},
-                {"params": no_decay_params, "weight_decay": 0.0},
-            ],
-            lr=self.lr,
-        )
+        bb_lr = self.lr * self.backbone_lr_mult
+        param_groups: list[dict[str, Any]] = []
+        if bb_decay:
+            param_groups.append(
+                {"params": bb_decay, "lr": bb_lr, "weight_decay": self.weight_decay}
+            )
+        if bb_no_decay:
+            param_groups.append({"params": bb_no_decay, "lr": bb_lr, "weight_decay": 0.0})
+        if other_decay:
+            param_groups.append(
+                {"params": other_decay, "lr": self.lr, "weight_decay": self.weight_decay}
+            )
+        if other_no_decay:
+            param_groups.append({"params": other_no_decay, "lr": self.lr, "weight_decay": 0.0})
+
+        optimizer = torch.optim.AdamW(param_groups, lr=self.lr)
 
         max_epochs = max(1, int(getattr(self.trainer, "max_epochs", 100) or 100))
-        warmup = min(self.warmup_epochs, max(0, max_epochs - 1))
 
-        def lr_lambda(epoch: int) -> float:
-            if warmup > 0 and epoch < warmup:
-                return float(epoch + 1) / float(warmup)
-            progress = float(epoch - warmup) / float(max(1, max_epochs - warmup))
+        if self.lr_scheduler_interval == "step":
+            raw_steps = getattr(self.trainer, "estimated_stepping_batches", None)
+            if isinstance(raw_steps, int | float) and math.isfinite(raw_steps) and raw_steps > 0:
+                total_units = max(1, int(raw_steps))
+            else:
+                total_units = max_epochs
+            warmup_units = min(
+                int(round(self.warmup_epochs * total_units / float(max_epochs))),
+                max(0, total_units - 1),
+            )
+        else:
+            total_units = max_epochs
+            warmup_units = min(self.warmup_epochs, max(0, total_units - 1))
+
+        def lr_lambda(step: int) -> float:
+            if warmup_units > 0 and step < warmup_units:
+                return float(step + 1) / float(warmup_units)
+            progress = float(step - warmup_units) / float(max(1, total_units - warmup_units))
             cosine = 0.5 * (1.0 + math.cos(math.pi * min(1.0, progress)))
             return self.min_lr_ratio + (1.0 - self.min_lr_ratio) * cosine
 
         scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_lambda)
         return {
             "optimizer": optimizer,
-            "lr_scheduler": {"scheduler": scheduler, "interval": "epoch"},
+            "lr_scheduler": {"scheduler": scheduler, "interval": self.lr_scheduler_interval},
         }

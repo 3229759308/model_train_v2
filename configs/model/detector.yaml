@@ -14,9 +14,12 @@ detector:
 module:
   _target_: armor_vision.models.ArmorLitModule
   lr: 1.0e-3
+  backbone_lr_mult: 1.0
   weight_decay: 1.0e-2
   warmup_epochs: 3
   min_lr_ratio: 0.01
+  lr_scheduler_interval: step
+  close_aug_epochs: 0
   use_ema: true
   ema_decay: 0.9998
   val_conf_thresholds: [0.25, 0.50, 0.70]
