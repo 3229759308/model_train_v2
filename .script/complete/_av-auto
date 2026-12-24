@@ -1,0 +1,26 @@
+#compdef av-auto
+
+local root="${ARMOR_VISION_PATH:-/workspace}"
+local -a exps
+local f
+
+for f in "${root}"/configs/experiment/*.yaml(N); do
+    exps+=("${f:t:r}")
+done
+
+_arguments \
+    '--watch-run[Existing training run dir to watch/check first]:dir:_files -/' \
+    '--watch-experiment[Experiment name for --watch-run]:experiment:(${exps})' \
+    '--no-watch[Skip watching current run and start directly on queue]' \
+    '*--experiments[Ordered experiment presets to run sequentially]:experiment:(${exps})' \
+    '--extend-epochs[Epochs added per extension when not converged]:epochs:(20 30 40 50)' \
+    '--max-epochs[Hard upper bound on total epochs per experiment]:epochs:(160 200 240 300)' \
+    '--window[Trailing epoch window for convergence check]:epochs:(10 15 20)' \
+    '--poll-seconds[Wait polling interval while armor-train is running]:seconds:(30 60 120)' \
+    '--no-export[Skip FP32+INT8 OpenVINO export after convergence]' \
+    '--no-eval[Skip validation eval after export]' \
+    '--no-legacy[Exclude /data/models/baselines models from eval]' \
+    '--check-only[Inspect convergence decision on current run and exit]' \
+    '--dry-run[Print planned commands without executing]' \
+    '--stop-on-error[Abort queue immediately if an experiment fails]' \
+    '(-h --help)'{-h,--help}'[Show help message]'
