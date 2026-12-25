@@ -8,6 +8,7 @@ Guarantees:
 
 from __future__ import annotations
 
+import copy
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +22,12 @@ from torch import Tensor, nn
 from ..data.schema import CLASS_NAMES, COLOR_NAMES, OUTPUT_FIELDS
 from ..models.detector import ArmorDetector
 from ..models.postprocess import decode_single_fast_nms
+from .quantize import (
+    install_nncf_torch_fallback,
+    is_nncf_qat_model,
+    restore_nncf_qat_model,
+    set_qat_export_mode,
+)
 
 FORBIDDEN_ONNX_OPS: frozenset[str] = frozenset({"GatherElements", "ScatterND"})
 
@@ -72,12 +79,31 @@ def read_checkpoint_input_size(
     return (int(default[0]), int(default[1]))
 
 
+def load_weights_from_checkpoint(
+    detector: nn.Module,
+    checkpoint_path: str | Path,
+    prefer_ema: bool = True,
+) -> None:
+    """Load detector weights (EMA preferred) from a Lightning `.ckpt` into an existing module."""
+    ckpt_file = Path(checkpoint_path).expanduser().resolve(strict=True)
+    ckpt = torch.load(ckpt_file, map_location="cpu", weights_only=False)
+    if prefer_ema and "ema_state_dict" in ckpt:
+        detector.load_state_dict(ckpt["ema_state_dict"], strict=True)
+    else:
+        state = {
+            k[len("detector.") :]: v
+            for k, v in ckpt["state_dict"].items()
+            if k.startswith("detector.")
+        }
+        detector.load_state_dict(state, strict=True)
+
+
 def load_detector_from_checkpoint(
     checkpoint_path: str | Path,
     model_cfg: Any | None = None,
     prefer_ema: bool = True,
 ) -> ArmorDetector:
-    """Reconstruct an ArmorDetector from a Lightning .ckpt file and load its weights."""
+    """Reconstruct an ArmorDetector (FP32 or NNCF QAT) from a Lightning .ckpt file."""
     ckpt_file = Path(checkpoint_path).expanduser().resolve(strict=True)
     ckpt = torch.load(ckpt_file, map_location="cpu", weights_only=False)
 
@@ -95,6 +121,19 @@ def load_detector_from_checkpoint(
         cfg.backbone.pretrained = False
 
     detector: ArmorDetector = hydra.utils.instantiate(cfg.detector)
+
+    if "nncf_config" in ckpt:
+        raw_size = ckpt.get("input_size")
+        input_size = (
+            (int(raw_size[0]), int(raw_size[1]))
+            if isinstance(raw_size, list | tuple) and len(raw_size) == 2
+            else (640, 640)
+        )
+        detector = restore_nncf_qat_model(
+            detector=detector,
+            nncf_config=ckpt["nncf_config"],
+            input_size=input_size,
+        )
 
     if prefer_ema and "ema_state_dict" in ckpt:
         detector.load_state_dict(ckpt["ema_state_dict"], strict=True)
@@ -134,8 +173,16 @@ def export_detector(
     if in_h % max_stride != 0 or in_w % max_stride != 0:
         raise ValueError(f"input_size {(in_h, in_w)} must be divisible by max stride {max_stride}")
 
+    is_qat = is_nncf_qat_model(detector)
+    if is_qat:
+        install_nncf_torch_fallback()
+        export_det = copy.deepcopy(detector).cpu().eval()
+        set_qat_export_mode(export_det, use_qdq=True)
+    else:
+        export_det = detector.cpu().eval()
+
     wrapper = ExportableArmorDetector(
-        detector=detector.cpu().eval(),
+        detector=export_det,
         max_det=max_det,
         nms_iou=nms_iou,
     ).eval()
@@ -164,6 +211,7 @@ def export_detector(
             "class_names": json.dumps(dict(enumerate(CLASS_NAMES)), ensure_ascii=False),
             "color_names": json.dumps(dict(enumerate(COLOR_NAMES)), ensure_ascii=False),
             "input_size_hw": f"{in_h},{in_w}",
+            "quantization_mode": "qat_int8" if is_qat else "fp32",
         },
     )
     onnx.checker.check_model(graph)

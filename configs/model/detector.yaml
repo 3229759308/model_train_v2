@@ -22,6 +22,9 @@ module:
   close_aug_epochs: 0
   use_ema: true
   ema_decay: 0.9998
+  ema_tau: 2000.0
+  qat_quantizer_lr_mult: 0.1
+  qat_freeze_quantizers_last_epochs: 0
   val_conf_thresholds: [0.25, 0.50, 0.70]
   primary_conf_thres: 0.70
   nms_iou: 0.45

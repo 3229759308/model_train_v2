@@ -9,8 +9,17 @@ defaults:
 seed: 42
 task_name: train
 experiment_name: baseline
+init_from: null
 resume_from: null
 use_rich_progress: true
+
+qat:
+  enable: false
+  prefer_ema: true
+  subset_size: 300
+  seed: 0
+  preset: mixed
+  stratified: true
 
 checkpoint:
   monitor: val/score

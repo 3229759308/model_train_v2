@@ -12,6 +12,12 @@ import torch
 from lightning.pytorch.utilities.types import OptimizerLRSchedulerConfig
 from torch import Tensor, nn
 
+from ..deploy.quantize import (
+    get_nncf_qat_config,
+    get_qat_quantizer_param_ids,
+    is_nncf_qat_model,
+    set_qat_quantizers_frozen,
+)
 from ..eval.metrics import ArmorMetricsAccumulator
 from .detector import ArmorDetector
 from .interfaces import BaseLoss
@@ -59,6 +65,9 @@ class ArmorLitModule(L.LightningModule):
         close_aug_epochs: int = 0,
         use_ema: bool = True,
         ema_decay: float = 0.9998,
+        ema_tau: float = 2000.0,
+        qat_quantizer_lr_mult: float = 0.1,
+        qat_freeze_quantizers_last_epochs: int = 0,
         val_conf_thresholds: Sequence[float] = (0.25, 0.50, 0.70),
         primary_conf_thres: float = 0.70,
         nms_iou: float = 0.45,
@@ -86,6 +95,9 @@ class ArmorLitModule(L.LightningModule):
         self.close_aug_epochs = max(0, int(close_aug_epochs))
         self.use_ema = bool(use_ema)
         self.ema_decay = float(ema_decay)
+        self.ema_tau = float(ema_tau)
+        self.qat_quantizer_lr_mult = float(qat_quantizer_lr_mult)
+        self.qat_freeze_quantizers_last_epochs = max(0, int(qat_freeze_quantizers_last_epochs))
         self.val_conf_thresholds = tuple(float(t) for t in val_conf_thresholds)
         self.primary_conf_thres = float(primary_conf_thres)
         self.nms_iou = float(nms_iou)
@@ -102,15 +114,17 @@ class ArmorLitModule(L.LightningModule):
 
     def setup(self, stage: str | None = None) -> None:
         if self.use_ema and self.ema is None:
-            self.ema = ModelEMA(self.detector, decay=self.ema_decay)
+            self.ema = ModelEMA(self.detector, decay=self.ema_decay, tau=self.ema_tau)
 
     def on_fit_start(self) -> None:
         if self.ema is not None:
             self.ema.ema.to(self.device)
 
     def on_train_epoch_start(self) -> None:
-        if self.close_aug_epochs > 0 and self.trainer is not None:
-            max_epochs = int(self.trainer.max_epochs or 0)
+        if self.trainer is None:
+            return
+        max_epochs = int(self.trainer.max_epochs or 0)
+        if self.close_aug_epochs > 0:
             should_close = (
                 max_epochs > 0 and self.current_epoch >= max_epochs - self.close_aug_epochs
             )
@@ -119,6 +133,19 @@ class ArmorLitModule(L.LightningModule):
             if callable(setter):
                 setter(should_close)
                 self.log("train/close_augment", float(should_close), on_step=False, on_epoch=True)
+
+        if self.qat_freeze_quantizers_last_epochs > 0 and is_nncf_qat_model(self.detector):
+            should_freeze = (
+                max_epochs > 0
+                and self.current_epoch >= max_epochs - self.qat_freeze_quantizers_last_epochs
+            )
+            set_qat_quantizers_frozen(self.detector, frozen=should_freeze)
+            self.log(
+                "train/qat_quantizers_frozen",
+                float(should_freeze),
+                on_step=False,
+                on_epoch=True,
+            )
 
     @property
     def eval_detector(self) -> ArmorDetector:
@@ -245,11 +272,14 @@ class ArmorLitModule(L.LightningModule):
             checkpoint["model_config"] = self.model_config
         if self.input_size is not None:
             checkpoint["input_size"] = list(self.input_size)
+        if is_nncf_qat_model(self.detector):
+            checkpoint["is_qat"] = True
+            checkpoint["nncf_config"] = get_nncf_qat_config(self.detector)
 
     def on_load_checkpoint(self, checkpoint: dict[str, Any]) -> None:
         if "ema_state_dict" in checkpoint and self.use_ema:
             if self.ema is None:
-                self.ema = ModelEMA(self.detector, decay=self.ema_decay)
+                self.ema = ModelEMA(self.detector, decay=self.ema_decay, tau=self.ema_tau)
             self.ema.ema.load_state_dict(checkpoint["ema_state_dict"])
             self.ema.updates = int(checkpoint.get("ema_updates", 0))
         if "input_size" in checkpoint and self.input_size is None:
@@ -257,6 +287,8 @@ class ArmorLitModule(L.LightningModule):
             self.input_size = (int(raw_size[0]), int(raw_size[1]))
 
     def configure_optimizers(self) -> OptimizerLRSchedulerConfig:
+        quantizer_param_ids = get_qat_quantizer_param_ids(self.detector)
+        qat_no_decay: list[nn.Parameter] = []
         bb_decay: list[nn.Parameter] = []
         bb_no_decay: list[nn.Parameter] = []
         other_decay: list[nn.Parameter] = []
@@ -264,6 +296,10 @@ class ArmorLitModule(L.LightningModule):
 
         for name, param in self.detector.named_parameters():
             if not param.requires_grad:
+                continue
+            if id(param) in quantizer_param_ids:
+                # Never apply weight decay to NNCF quantizer scale / input_low / input_range params
+                qat_no_decay.append(param)
                 continue
             is_no_decay = (
                 param.ndim <= 1 or name.endswith(".bias") or "bn" in name or "norm" in name
@@ -275,6 +311,7 @@ class ArmorLitModule(L.LightningModule):
                 (other_no_decay if is_no_decay else other_decay).append(param)
 
         bb_lr = self.lr * self.backbone_lr_mult
+        qat_lr = self.lr * self.qat_quantizer_lr_mult
         param_groups: list[dict[str, Any]] = []
         if bb_decay:
             param_groups.append(
@@ -288,6 +325,8 @@ class ArmorLitModule(L.LightningModule):
             )
         if other_no_decay:
             param_groups.append({"params": other_no_decay, "lr": self.lr, "weight_decay": 0.0})
+        if qat_no_decay:
+            param_groups.append({"params": qat_no_decay, "lr": qat_lr, "weight_decay": 0.0})
 
         optimizer = torch.optim.AdamW(param_groups, lr=self.lr)
 

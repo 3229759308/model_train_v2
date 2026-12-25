@@ -17,7 +17,7 @@ from .deploy.export_ov import (
     load_detector_from_checkpoint,
     read_checkpoint_input_size,
 )
-from .deploy.quantize import run_nncf_ptq
+from .deploy.quantize import is_nncf_qat_model, run_nncf_ptq
 from .eval.benchmark_ov import benchmark_openvino_model
 
 log = logging.getLogger(__name__)
@@ -46,6 +46,9 @@ def main(cfg: DictConfig) -> None:
         ckpt_path,
         prefer_ema=bool(cfg.prefer_ema),
     )
+    is_qat = is_nncf_qat_model(detector)
+    if is_qat and not cfg.get("stem") and not stem.endswith("_qat_int8"):
+        stem = f"{stem}_qat_int8"
 
     artifacts = export_detector(
         detector=detector,
@@ -55,47 +58,63 @@ def main(cfg: DictConfig) -> None:
         max_det=int(cfg.max_det),
         nms_iou=float(cfg.nms_iou),
         opset_version=int(cfg.opset_version),
-        compress_to_fp16=bool(cfg.compress_to_fp16),
+        compress_to_fp16=bool(cfg.compress_to_fp16) and not is_qat,
     )
     log.info("Exported ONNX: %s", artifacts.onnx_path)
-    log.info("Exported OpenVINO FP32 IR: %s", artifacts.ov_xml_path)
-
-    summary = {
-        "onnx": str(artifacts.onnx_path),
-        "ov_fp32_xml": str(artifacts.ov_xml_path),
-        "ov_fp32_bench": benchmark_openvino_model(
-            artifacts.ov_xml_path, bench_iters=int(cfg.bench_iters)
-        ).to_dict()
-        if int(cfg.bench_iters) > 0
-        else None,
-    }
-
-    if bool(cfg.quantize.enable):
-        catalog = load_manifest(
-            cfg.data.manifest_path, image_root_override=cfg.data.get("image_root")
-        )
-        split = split_by_recording(
-            catalog,
-            val_fraction=float(cfg.data.val_fraction),
-            seed=int(cfg.data.split_seed),
-        )
-        int8_xml = output_dir / f"{stem}_ptq_int8.xml"
-        run_nncf_ptq(
-            fp32_xml_path=artifacts.ov_xml_path,
-            out_xml_path=int8_xml,
-            calibration_records=split.train,
-            input_size=input_size,
-            subset_size=int(cfg.quantize.subset_size),
-            seed=int(cfg.quantize.seed),
-            preset=str(cfg.quantize.preset),
-            fast_bias_correction=bool(cfg.quantize.fast_bias_correction),
-        )
-        log.info("Exported OpenVINO PTQ INT8 IR: %s", int8_xml)
-        summary["ov_int8_xml"] = str(int8_xml)
-        if int(cfg.bench_iters) > 0:
-            summary["ov_int8_bench"] = benchmark_openvino_model(
-                int8_xml, bench_iters=int(cfg.bench_iters)
+    if is_qat:
+        log.info("Exported OpenVINO QAT INT8 IR: %s", artifacts.ov_xml_path)
+        summary: dict[str, object] = {
+            "quantization_mode": "qat_int8",
+            "onnx": str(artifacts.onnx_path),
+            "ov_int8_xml": str(artifacts.ov_xml_path),
+            "ov_int8_bench": benchmark_openvino_model(
+                artifacts.ov_xml_path, bench_iters=int(cfg.bench_iters)
             ).to_dict()
+            if int(cfg.bench_iters) > 0
+            else None,
+        }
+        if bool(cfg.quantize.enable):
+            log.info("Checkpoint is already an NNCF QAT INT8 model; skipping redundant NNCF PTQ.")
+    else:
+        log.info("Exported OpenVINO FP32 IR: %s", artifacts.ov_xml_path)
+        summary = {
+            "quantization_mode": "fp32",
+            "onnx": str(artifacts.onnx_path),
+            "ov_fp32_xml": str(artifacts.ov_xml_path),
+            "ov_fp32_bench": benchmark_openvino_model(
+                artifacts.ov_xml_path, bench_iters=int(cfg.bench_iters)
+            ).to_dict()
+            if int(cfg.bench_iters) > 0
+            else None,
+        }
+
+        if bool(cfg.quantize.enable):
+            catalog = load_manifest(
+                cfg.data.manifest_path, image_root_override=cfg.data.get("image_root")
+            )
+            split = split_by_recording(
+                catalog,
+                val_fraction=float(cfg.data.val_fraction),
+                seed=int(cfg.data.split_seed),
+            )
+            int8_xml = output_dir / f"{stem}_ptq_int8.xml"
+            run_nncf_ptq(
+                fp32_xml_path=artifacts.ov_xml_path,
+                out_xml_path=int8_xml,
+                calibration_records=split.train,
+                input_size=input_size,
+                subset_size=int(cfg.quantize.subset_size),
+                seed=int(cfg.quantize.seed),
+                preset=str(cfg.quantize.preset),
+                fast_bias_correction=bool(cfg.quantize.fast_bias_correction),
+                stratified=bool(cfg.quantize.get("stratified", True)),
+            )
+            log.info("Exported OpenVINO PTQ INT8 IR: %s", int8_xml)
+            summary["ov_int8_xml"] = str(int8_xml)
+            if int(cfg.bench_iters) > 0:
+                summary["ov_int8_bench"] = benchmark_openvino_model(
+                    int8_xml, bench_iters=int(cfg.bench_iters)
+                ).to_dict()
 
     (output_dir / "export_summary.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8"

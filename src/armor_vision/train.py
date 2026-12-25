@@ -13,6 +13,8 @@ from hydra.core.hydra_config import HydraConfig
 from lightning.pytorch.callbacks import LearningRateMonitor, ModelCheckpoint, RichProgressBar
 from omegaconf import DictConfig, OmegaConf
 
+from .deploy.export_ov import load_weights_from_checkpoint
+from .deploy.quantize import prepare_pytorch_qat, restore_nncf_qat_model
 from .models.lit_module import ArmorLitModule
 
 log = logging.getLogger(__name__)
@@ -35,6 +37,51 @@ def train(cfg: DictConfig) -> dict[str, Any]:
     datamodule = hydra.utils.instantiate(cfg.data)
     detector = hydra.utils.instantiate(cfg.model.detector)
     criterion = hydra.utils.instantiate(cfg.model.loss)
+    input_size = (int(cfg.data.input_size[0]), int(cfg.data.input_size[1]))
+
+    log.info("Detector architecture: %s", detector.extra_summary())
+
+    resume_from = cfg.get("resume_from")
+    init_from = cfg.get("init_from")
+    qat_cfg = cfg.get("qat")
+    qat_enabled = bool(qat_cfg is not None and qat_cfg.get("enable", False))
+
+    if resume_from:
+        resume_ckpt = torch.load(
+            Path(str(resume_from)).expanduser().resolve(strict=True),
+            map_location="cpu",
+            weights_only=False,
+        )
+        if "nncf_config" in resume_ckpt:
+            log.info("Restoring NNCF QAT graph structure from resume checkpoint: %s", resume_from)
+            detector = restore_nncf_qat_model(
+                detector=detector,
+                nncf_config=resume_ckpt["nncf_config"],
+                input_size=input_size,
+            )
+    else:
+        if init_from:
+            prefer_ema = bool(qat_cfg.get("prefer_ema", True)) if qat_cfg is not None else True
+            load_weights_from_checkpoint(detector, init_from, prefer_ema=prefer_ema)
+            log.info("Initialized detector weights from %s (prefer_ema=%s)", init_from, prefer_ema)
+
+        if qat_enabled:
+            assert qat_cfg is not None
+            datamodule.setup("fit")
+            assert datamodule.train_dataset is not None
+            calib_records = datamodule.train_dataset.records
+            accel = str(cfg.trainer.get("accelerator", "auto")).lower()
+            calib_device = "cuda" if torch.cuda.is_available() and accel != "cpu" else "cpu"
+            detector = prepare_pytorch_qat(
+                detector=detector,
+                calibration_source=calib_records,
+                input_size=input_size,
+                subset_size=int(qat_cfg.get("subset_size", 300)),
+                seed=int(qat_cfg.get("seed", 0)),
+                preset=str(qat_cfg.get("preset", "mixed")),
+                stratified=bool(qat_cfg.get("stratified", True)),
+                device=calib_device,
+            )
 
     lit_module: ArmorLitModule = hydra.utils.instantiate(
         cfg.model.module,
@@ -45,9 +92,7 @@ def train(cfg: DictConfig) -> dict[str, Any]:
     model_cfg_container = OmegaConf.to_container(cfg.model, resolve=True)
     assert isinstance(model_cfg_container, dict)
     lit_module.model_config = {str(k): v for k, v in model_cfg_container.items()}
-    lit_module.input_size = (int(cfg.data.input_size[0]), int(cfg.data.input_size[1]))
-
-    log.info("Detector architecture: %s", detector.extra_summary())
+    lit_module.input_size = input_size
 
     callbacks = [
         ModelCheckpoint(

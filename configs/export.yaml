@@ -21,6 +21,7 @@ quantize:
   seed: 0
   preset: mixed
   fast_bias_correction: true
+  stratified: true
 
 hydra:
   run:
